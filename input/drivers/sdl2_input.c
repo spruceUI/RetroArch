@@ -28,6 +28,9 @@
 
 #include "../../configuration.h"
 #include "../../retroarch.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 #include "../../gfx/common/sdl2_common.h"
 
 #ifdef __linux__
@@ -262,8 +265,11 @@ static void *sdl2_input_init(const char *joypad_driver)
 
    input_keymaps_init_keyboard_lut(rarch_key_map_sdl);
 #ifdef HAVE_SPRUCE_EVDEV_KEYBOARD
-   sdl_evdev_build_lut();
-   sdl_evdev_open_keyboards();
+   if (SPRUCE_HAS(EVDEV_KEYBOARD))
+   {
+      sdl_evdev_build_lut();
+      sdl_evdev_open_keyboards();
+   }
 #endif
 
    return sdl;
@@ -533,7 +539,8 @@ static void sdl2_poll_mouse(sdl2_input_t *sdl)
    sdl->mouse_b4 = (SDL_BUTTON(SDL_BUTTON_X1)        & btn) ? 1 : 0;
    sdl->mouse_b5 = (SDL_BUTTON(SDL_BUTTON_X2)        & btn) ? 1 : 0;
 #ifdef HAVE_SPRUCE_SDL_TOUCH
-   sdl2_poll_touch(sdl);
+   if (SPRUCE_HAS(SDL_TOUCH))
+      sdl2_poll_touch(sdl);
 #endif
 }
 

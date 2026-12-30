@@ -189,6 +189,9 @@ static GLuint gl_media_pool_prepare_ex(gl_media_pool_t **list, GLuint handle,
          glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_SWIZZLE_A,pool->swizzle[3]);
       }
 #if !defined(HAVE_OPENGLES) || defined(HAVE_OPENGLES3)
+#ifdef HAVE_SPRUCE_GLES2_CONTEXT
+      if (gl_check_capability(GL_CAPS_GLES3_SUPPORTED))
+#endif
       glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,pool->max_level);
 #endif
 #ifdef HAVE_OPENGLES
@@ -197,6 +200,11 @@ static GLuint gl_media_pool_prepare_ex(gl_media_pool_t **list, GLuint handle,
          GLint previous;
 #ifdef HAVE_OPENGLES3
          GLenum target = GL_DRAW_FRAMEBUFFER;
+#ifdef HAVE_SPRUCE_GLES2_CONTEXT
+         /* GL_DRAW_FRAMEBUFFER_BINDING is GL_FRAMEBUFFER_BINDING's value */
+         if (!gl_check_capability(GL_CAPS_GLES3_SUPPORTED))
+            target     = GL_FRAMEBUFFER;
+#endif
          glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous);
 #else
          GLenum target = GL_FRAMEBUFFER;

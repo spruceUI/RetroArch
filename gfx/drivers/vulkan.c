@@ -120,6 +120,9 @@
 #endif
 #include "../../retroarch.h"
 #include "../../verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 /* Write 4 unique vertices per quad for use with indexed drawing.
  * Vertex layout:  0(TL)---2(TR)
@@ -5750,8 +5753,14 @@ static const gfx_ctx_driver_t *vk_context_driver_init_first(
 
    for (i = 0; gfx_ctx_vk_drivers[i]; i++)
    {
+#ifdef HAVE_SPRUCE_RUNTIME
+      const gfx_ctx_driver_t *ctx =
+         !spruce_device_has_context(gfx_ctx_vk_drivers[i]->ident)
+         ? NULL : video_context_driver_init(
+#else
       const gfx_ctx_driver_t *ctx =
          video_context_driver_init(
+#endif
                (runloop_flags & RUNLOOP_FLAG_CORE_SET_SHARED_CONTEXT) ? true : false,
                settings,
                data,
@@ -22563,11 +22572,6 @@ static void vulkan_set_texture_enable(void *data, bool state, bool fullscreen)
 
 #define VK_T0 0xff000000u
 #define VK_T1 0xffffffffu
-#ifdef HAVE_SPRUCE_BLANK_CHECKERBOARD
-/* A plain black dummy texture */
-#undef  VK_T1
-#define VK_T1 VK_T0
-#endif
 
 static uintptr_t vulkan_load_texture_planar(vk_t *vk,
       const struct texture_image *image,
@@ -22622,8 +22626,24 @@ static uintptr_t vulkan_load_texture_internal(vk_t *vk, void *data,
          VK_T0, VK_T1, VK_T0, VK_T1, VK_T0, VK_T1, VK_T0, VK_T1,
          VK_T1, VK_T0, VK_T1, VK_T0, VK_T1, VK_T0, VK_T1, VK_T0,
       };
+#ifdef HAVE_SPRUCE_BLANK_CHECKERBOARD
+      /* A plain black dummy texture */
+      static const uint32_t blank[] = {
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+         VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0, VK_T0,
+      };
+#endif
       *texture                = vulkan_create_texture(vk, NULL,
             8, 8, VK_FORMAT_B8G8R8A8_UNORM,
+#ifdef HAVE_SPRUCE_BLANK_CHECKERBOARD
+            SPRUCE_HAS(BLANK_CHECKERBOARD) ? blank :
+#endif
             checkerboard, NULL, VULKAN_TEXTURE_STATIC);
       texture->flags         &= ~(VK_TEX_FLAG_DEFAULT_SMOOTH
                                 | VK_TEX_FLAG_MIPMAP);

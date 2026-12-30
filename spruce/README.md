@@ -5,30 +5,88 @@ This tree is upstream RetroArch plus the device patches from
 `HAVE_SPRUCE_*` define that a make variable switches on. With none set, the
 code that gets compiled is upstream's.
 
+There are three binaries:
+
+| Binary | Devices |
+|---|---|
+| `ra64` | universal, a133p, h700, pixel2, rgds |
+| `ra32` | universal, h700, a30 |
+| `ra32.mini` | Miyoo Mini |
+
+## Choosing the device
+
+`ra64` and `ra32` carry the patches of every device they run on. The launcher
+says which one it is on, in the environment:
+
+    SPRUCE_DEVICE=a30 ./ra32 ...
+
+The names are `universal`, `a133p`, `h700`, `a30`, `pixel2` and `rgds`. When
+it is unset or unknown, `universal` is used, and the log says so. The log
+gives the device in either case: look for `[spruce] Device:`.
+
+[`../spruce_device.c`](../spruce_device.c) has the table: each device's
+patches, its in-game menu paths and scale, and what its own build used to
+settle in configure, such as which graphics context drivers may be tried. The
+Miyoo Mini stays apart: it has SDL 1.2, no GPU and drivers of its own.
+
 The patches were ported to upstream commit
 `33ae74b271f6f1dd33c2f8c564aa496f7720547e` (2026-12-30).
 
 ## Building
 
-Run `./configure` as usual, then name the device:
+[`build.sh`](build.sh) configures, builds and strips a binary:
 
-    make SPRUCE_DEVICE=a30
+    spruce/build.sh ra64|ra32|miyoomini [output file]
 
-Single patches can be switched on or off, alone or on top of a device:
+| Build | Toolchain |
+|---|---|
+| ra64 | `docker/ra64.Dockerfile` |
+| ra32 | `docker/ra32.Dockerfile` |
+| miyoomini | `aemiii91/miyoomini-toolchain` image |
+
+For example, from the root of the repository:
+
+    docker build -t spruce-ra64 - < spruce/docker/ra64.Dockerfile
+    docker run --rm -v "$PWD:/src" spruce-ra64 /src/spruce/build.sh ra64
+
+GitHub does the same: run the "Build RetroArch" workflow
+(`.github/workflows/spruce-build.yml`) with a build or "all". It uploads the
+binaries to the branch's prerelease, `beta-<branch>`, replacing the last ones.
+It never runs by itself.
+
+By hand, after `./configure`, `make SPRUCE_DEVICE=unified` builds for every
+device but the Miyoo Mini, and `make -f Makefile.miyoomini` for that one.
+Patches can be switched one at a time, and are then always on, or left out:
 
     make HAVE_SPRUCE_SYSFS_RUMBLE=1
-    make SPRUCE_DEVICE=a30 HAVE_SPRUCE_SYSFS_RUMBLE=0
+    make SPRUCE_DEVICE=unified HAVE_SPRUCE_SYSFS_RUMBLE=0
 
 Run `make clean` whenever these change; make does not rebuild for them.
 
-The Miyoo Mini has its own makefile, needs no configure, and sets its device
-itself:
+### Libraries that only some devices have
 
-    make -f Makefile.miyoomini
+`ra64` and `ra32` must start on a device without Wayland, PulseAudio or udev.
+[`lazylib/lazylib.sh`](lazylib/lazylib.sh) makes a static stand-in for such a
+library, from the symbols of the real one. It opens the library at the first
+call. If the library or a function is missing, the call returns 0, and the
+driver fails and is passed over as on any system without it.
 
-The device lists are in [`spruce.mk`](spruce.mk).
+- `ra64`: libwayland-client, -cursor and -egl, libxkbcommon, libgbm, libdrm,
+  libpulse, libpipewire
+- `ra32`: libEGL, libGLESv2 (both opened at startup, as cores may use them
+  without linking them) and libudev
+
+Stand-ins cover functions only. `wl_*_interface`, Wayland's data, is generated
+from its XML and linked in. Another library with data symbols needs the same:
+the link fails with an undefined reference if one is missed.
+
+The other libraries are linked as usual. `ra64` needs glibc 2.29 and `ra32`
+2.16. SDL2's headers are 2.0.10's, the oldest among the devices, so the newer
+SDL features (pad sensors, touchpads, LEDs) are off everywhere.
 
 ## Patches
+
+In `ra64` and `ra32` a patch is on for the devices in "Used by".
 
 | `HAVE_SPRUCE_` | Used by | What it does |
 |---|---|---|
@@ -43,69 +101,48 @@ The device lists are in [`spruce.mk`](spruce.mk).
 | `SIGCONT_AUDIO` | a30 | Audio restarted after SIGCONT |
 | `IGM_SW` | miyoomini | In-game menu drawn in software |
 | `NO_RESTART` | pixel2, rgds | No "Restart RetroArch" entry |
-| `DRM_MODE_FALLBACK` | pixel2, rgds | First DRM mode used when none is preferred |
-| `NO_BRIGHTNESS` | pixel2, rgds | No brightness control in the OGA driver (only built for Lakka) |
+| `DRM_MODE_FALLBACK` | none | First DRM mode used when none is preferred, in the OGA driver (only built for Lakka) |
+| `NO_BRIGHTNESS` | none | No brightness control in the OGA driver (only built for Lakka) |
 | `NO_MENU_SEARCH` | pixel2, rgds | No menu search |
 | `BLANK_CHECKERBOARD` | pixel2, rgds | Black Vulkan dummy texture |
 | `TMP_PATHS` | pixel2, rgds | Default directories under `/tmp` |
-| `NO_PIPEWIRE_CAMERA` | pixel2, rgds | No PipeWire camera driver |
+| `NO_PIPEWIRE_CAMERA` | all but miyoomini | No PipeWire camera driver |
 | `OZONE_SCALE` | pixel2 | Ozone at 1.5x |
 | `WIDGET_SCALE` | pixel2 | Widgets at 1.5x under ozone |
+| `GLES2_CONTEXT` | a30 | Lets a GLES 3 build run on a GLES 2 context (checked at run time) |
+| `RUNTIME` | all but miyoomini | The choice of device itself |
 
-"Common" is universal, universal32, h700, h700-32, a133p and a30.
-`SPRUCE_IGM_VARIANT=pixel2` or `rgds` picks that device's paths for the
-in-game menu, and is set along with the device.
+"Common" is universal, h700, a133p and a30.
 
 The rest of the Miyoo Mini port (its video, audio and joypad drivers, extra
 video filters, NEON scalers) is behind `MIYOOMINI`, which
 `Makefile.miyoomini` defines.
 
-## Building for release
-
-[`build.sh`](build.sh) holds each device's configure and compiler flags, and
-builds and strips the binary:
-
-    spruce/build.sh <device> [output file]
-
-| Device | Binary | Toolchain |
-|---|---|---|
-| universal | `ra64.universal` | `docker/aarch64.Dockerfile` |
-| a133p | `ra64.a133p` | `docker/aarch64.Dockerfile` |
-| h700 | `ra64.h700` | `docker/aarch64.Dockerfile` |
-| universal32 | `ra32.universal` | `docker/armhf.Dockerfile` |
-| h700-32 | `ra32.h700` | `docker/armhf.Dockerfile` |
-| a30 | `ra32.a30` | `docker/a30.Dockerfile` |
-| miyoomini | `ra32.mini` | `aemiii91/miyoomini-toolchain` image |
-| pixel2 | `ra64.pixel2` | arm64 Ubuntu 24.04, packages as in the workflow |
-| rgds | `ra64.rgds` | arm64 Ubuntu 24.04, packages as in the workflow |
-
-For example, from the root of the repository:
-
-    docker build -t spruce-aarch64 - < spruce/docker/aarch64.Dockerfile
-    docker run --rm -v "$PWD:/src" spruce-aarch64 /src/spruce/build.sh h700
-
-GitHub does the same: run the "Build RetroArch" workflow
-(`.github/workflows/spruce-build.yml`) with a device or "all". It uploads the
-binaries to the branch's prerelease, `beta-<branch>`, replacing the last ones.
-It never runs by itself.
-
-For universal32 and h700-32, `spruce.mk` leaves two upstream files out of
-LTO, and builds universal32 with `-mfpu=neon`: Ubuntu 20.04's GCC 9 fails
-otherwise. This follows `SPRUCE_DEVICE` only.
-
 ## Status
 
-- All nine devices build in GitHub Actions, and a stock build with no flags
-  compiles and links.
-- **Nothing has been run on a device** as of 2026-12-30. Test these first, as
-  they needed the most adapting: the in-game menu on every device, the Miyoo
-  Mini's video and overlays, and screen rotation on the A30.
-- universal32 now requires a CPU with NEON.
+- All three binaries build in GitHub Actions.
+- `ra64` and `ra32` were run under emulation on Ubuntu, not on a device. They
+  start for every `SPRUCE_DEVICE`. The menu ran for 40 frames as universal,
+  upright and rotated, through SDL; `ra64` as pixel2 and rgds through Wayland;
+  and `ra32` on a GLES 2 context.
+- **Nothing has been run on a device** as of 2026-12-30. Test these first: the
+  in-game menu on every device, `ra32` on the A30 (built for GLES 3, which the
+  A30 lacks), mali_fbdev on the A30 and h700, PulseAudio and KMS on pixel2 and
+  rgds, Vulkan on the a133p, and the Miyoo Mini's video and overlays.
+- `ra32` requires a CPU with NEON.
 - Each device's code was compared with its patch list. The differences found
   were upstream API changes and the patches listed under
   [Not ported](#not-ported).
 
 Update this section when something here is tested or changes.
+
+### Lost by sharing a binary
+
+- FFmpeg on pixel2 and rgds: recording, streaming and the FFmpeg player. It is
+  tied to one FFmpeg version and changes the menus at compile time. The
+  built-in media player remains, as on the other devices.
+- pixel2 and rgds are built with `-O3`, not `-Ofast`, and by GCC 9, not 13.
+- SDL features newer than 2.0.10 on a30, pixel2 and rgds.
 
 ## Repository
 
@@ -120,14 +157,21 @@ Update this section when something here is tested or changes.
 
 - Put it behind `#ifdef HAVE_SPRUCE_<NAME>`, with upstream's lines left as
   they are in the `#else`. With no flags set, the build must stay stock.
-- Add `<NAME>` in `spruce.mk`, both to the devices that use it and to the
-  list that makes the `-D` flags (the `foreach` over every feature), and to
-  the table above.
+- Inside it, test `SPRUCE_HAS(<NAME>)` from `spruce_device.h`, and do what
+  upstream does when it is false. It is always true in a build that does not
+  choose a device at run time.
+- Add `SPRUCE_FEATURE_<NAME>` to `spruce_device.h`, and to the devices that use
+  it in `spruce_device.c`. Add `<NAME>` to `SPRUCE_FEATURES_unified` in
+  `spruce.mk`, and to the table above.
 - To check that flags off is still upstream, run `unifdef` with `-U` for every
   `HAVE_SPRUCE_*` and for `MIYOOMINI` on each changed file, and compare with the
-  upstream commit last merged. Only blank lines, `gfx/video_filter.c`'s conditions and the
-  include and PipeWire guard in `Makefile.common` should differ.
-- Build every device that uses it, and read the warnings.
+  upstream commit last merged. Only blank lines, `gfx/video_filter.c`'s conditions, the
+  PipeWire camera condition in `configuration.c` and the include and PipeWire
+  guard in `Makefile.common` should differ.
+- Build every binary that has it, and read the warnings.
+
+A new device is a row in `spruce_device.c`, if one of the binaries can run on
+it: compare its glibc, SDL2 and libraries with those above.
 
 ## Not ported
 
@@ -154,9 +198,7 @@ The libgo2 part of the OGA patch is gone because upstream dropped libgo2.
   same code as upstream unless `MIYOOMINI` is defined.
 - The old builds used `--enable-builtinzlib`, which upstream removed. They now
   use `--disable-zlib`, which selects upstream's own codec.
-- universal, universal32 and a133p now link `libEGL.so.1` directly; the old
-  binaries did not.
-- The binaries are much larger than the old ones (`ra64.universal` is about
+- The binaries are much larger than the old ones (`ra64` is about
   25 MB, from 15 MB). That is upstream's growth, not the patches'.
 
 ## Updating from upstream
@@ -172,6 +214,6 @@ Remove them before committing it, or they run on the next push:
     git ls-files .github/workflows | grep -v spruce- | sort -u | xargs -r git rm -f
 
 Upstream lines are left as they are beside the guarded ones, so a conflict
-shows where a patch needs attention. Build each device afterwards: a driver
+shows where a patch needs attention. Build each binary afterwards: a driver
 table whose layout changed can compile with only a warning
 (`-Wincompatible-pointer-types`) and crash when used.

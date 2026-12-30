@@ -70,6 +70,9 @@
 #include "paths.h"
 #include "retroarch.h"
 #include "verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "spruce_device.h"
+#endif
 
 #include "audio/audio_driver.h"
 #include "record/record_driver.h"
@@ -872,7 +875,7 @@ static const enum camera_driver_enum CAMERA_DEFAULT_DRIVER = CAMERA_V4L2;
 static const enum camera_driver_enum CAMERA_DEFAULT_DRIVER = CAMERA_RWEBCAM;
 #elif defined(ANDROID)
 static const enum camera_driver_enum CAMERA_DEFAULT_DRIVER = CAMERA_ANDROID;
-#elif defined(HAVE_PIPEWIRE)
+#elif defined(HAVE_PIPEWIRE) && !defined(HAVE_SPRUCE_NO_PIPEWIRE_CAMERA)
 static const enum camera_driver_enum CAMERA_DEFAULT_DRIVER = CAMERA_PIPEWIRE;
 #elif defined(HAVE_DSHOW_CAMERA)
 static const enum camera_driver_enum CAMERA_DEFAULT_DRIVER = CAMERA_DSHOW;
@@ -1511,6 +1514,10 @@ settings_t *config_get_ptr(void)
 const char *config_get_default_audio(void)
 {
    enum audio_driver_enum default_driver = AUDIO_DEFAULT_DRIVER;
+#ifdef HAVE_SPRUCE_RUNTIME
+   if (!SPRUCE_HAS(DESKTOP))
+      return "alsa";
+#endif
 
    switch (default_driver)
    {
@@ -1802,6 +1809,10 @@ const char *config_get_default_video(void)
 const char *config_get_default_input(void)
 {
    enum input_driver_enum default_driver = INPUT_DEFAULT_DRIVER;
+#ifdef HAVE_SPRUCE_RUNTIME
+   if (SPRUCE_HAS(NO_UDEV))
+      return "linuxraw";
+#endif
 
    switch (default_driver)
    {
@@ -1880,6 +1891,10 @@ const char *config_get_default_input(void)
 const char *config_get_default_joypad(void)
 {
    enum joypad_driver_enum default_driver = JOYPAD_DEFAULT_DRIVER;
+#ifdef HAVE_SPRUCE_RUNTIME
+   if (SPRUCE_HAS(NO_UDEV))
+      return "linuxraw";
+#endif
 
    switch (default_driver)
    {
@@ -4829,7 +4844,13 @@ static struct config_uint_setting *populate_settings_uint_into(
    SETTING_UINT("menu_xmb_animation_opening_main_menu",    &settings->uints.menu_xmb_animation_opening_main_menu, true, DEFAULT_XMB_ANIMATION, false);
    SETTING_UINT("menu_xmb_animation_horizontal_highlight", &settings->uints.menu_xmb_animation_horizontal_highlight, true, DEFAULT_XMB_ANIMATION, false);
    SETTING_UINT("menu_xmb_animation_move_up_down",         &settings->uints.menu_xmb_animation_move_up_down, true, DEFAULT_XMB_ANIMATION, false);
+#ifdef HAVE_SPRUCE_RUNTIME
+   /* The A30 has GLES 2 only */
+   SETTING_UINT("menu_shader_pipeline",          &settings->uints.menu_xmb_shader_pipeline, true,
+         SPRUCE_HAS(GLES2) ? XMB_SHADER_PIPELINE_SIMPLE_RIBBON : DEFAULT_MENU_SHADER_PIPELINE, false);
+#else
    SETTING_UINT("menu_shader_pipeline",          &settings->uints.menu_xmb_shader_pipeline, true, DEFAULT_MENU_SHADER_PIPELINE, false);
+#endif
 #endif
 #endif /* HAVE_MENU */
 

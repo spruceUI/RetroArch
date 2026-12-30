@@ -61,6 +61,9 @@
 
 #include "../../config.def.h"
 #include "../../configuration.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 #ifdef HAVE_ACCESSIBILITY
 #include "../../accessibility.h"
@@ -13117,7 +13120,7 @@ static float ozone_limit_scale(unsigned dims, float scale)
 #ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
    /* A portrait panel in landscape is small enough for a third to
     * over-constrain the scale. */
-   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+   if (SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation) % 2 != 0)
       max_width    = (float)VIDEO_SCALE_W(dims) * 0.5f;
 #endif
    return SIDEBAR_WIDTH * scale > max_width
@@ -13167,7 +13170,8 @@ static void *ozone_init(void **userdata, bool video_is_threaded)
    ozone->last_scale_factor                     = gfx_display_get_dpi_scale(p_disp,
          settings, out_dims, false, false);
 #ifdef HAVE_SPRUCE_OZONE_SCALE
-   ozone->last_scale_factor                    *= 1.5f;
+   if (SPRUCE_HAS(OZONE_SCALE))
+      ozone->last_scale_factor                    *= 1.5f;
 #endif
    ozone->last_thumbnail_scale_factor           = settings->floats.ozone_thumbnail_scale_factor;
 
@@ -13827,7 +13831,7 @@ static void ozone_set_layout(
 #ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
    /* Narrower on a portrait panel in landscape, to not dominate the small
     * screen while text and icons keep their full scale. */
-   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+   if (SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation) % 2 != 0)
       ozone->dimensions.sidebar_width_normal        = VIDEO_PX(SIDEBAR_WIDTH * scale_factor * 0.6f);
 #endif
    ozone->dimensions.sidebar_width_collapsed        = ozone->dimensions.sidebar_entry_icon_size
@@ -14948,7 +14952,8 @@ static void ozone_render(void *data,
    scale_factor               = gfx_display_get_dpi_scale(p_disp, settings,
             dims, false, false);
 #ifdef HAVE_SPRUCE_OZONE_SCALE
-   scale_factor              *= 1.5f;
+   if (SPRUCE_HAS(OZONE_SCALE))
+      scale_factor           *= 1.5f;
 #endif
    thumbnail_scale_factor     = settings->floats.ozone_thumbnail_scale_factor;
    padding_factor             = settings->floats.ozone_padding_factor;

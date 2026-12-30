@@ -261,6 +261,9 @@ unsigned dxgi_any_display_hdr(void);
 #include "../verbosity.h"
 #include "../command.h"
 #include "../configuration.h"
+#ifdef HAVE_SPRUCE
+#include "../spruce_device.h"
+#endif
 #include "video_shader_parse.h"
 #include <compat/strl.h>
 #include <queues/task_queue.h>
@@ -6398,7 +6401,7 @@ static void video_driver_set_viewport_square_pixel(
    }
 
 #ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
-   rotation += config_get_ptr()->uints.video_rotation;
+   rotation += SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation);
 #endif
    if (rotation % 2)
    {
@@ -9981,7 +9984,7 @@ float video_driver_get_core_aspect(void)
    /* video_rotation is the panel's orientation, which the viewport swap
     * handles, not the content's: added again, it cancels in the parity. */
    if ((video_driver_read_vp_rotation(true)
-            + config_get_ptr()->uints.video_rotation) % 2)
+            + SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation)) % 2)
 #else
    if (video_driver_read_vp_rotation(true) % 2)
 #endif
@@ -13231,8 +13234,14 @@ const gfx_ctx_driver_t *video_context_driver_init_first(void *data,
 
    for (i = 0; gfx_ctx_gl_drivers[i]; i++)
    {
+#ifdef HAVE_SPRUCE_RUNTIME
+      const gfx_ctx_driver_t *ctx =
+         !spruce_device_has_context(gfx_ctx_gl_drivers[i]->ident)
+         ? NULL : video_context_driver_init(
+#else
       const gfx_ctx_driver_t *ctx =
          video_context_driver_init(
+#endif
                (runloop_flags & RUNLOOP_FLAG_CORE_SET_SHARED_CONTEXT) ? true : false,
                settings,
                data,
@@ -16236,7 +16245,7 @@ status_done:
          && data
          && video_st->state_filter
 #ifdef HAVE_SPRUCE_IGM_FILTER_BYPASS
-         && !spruce_igm_is_active()
+         && !(SPRUCE_HAS(IGM_FILTER_BYPASS) && spruce_igm_is_active())
 #endif
 #ifdef HAVE_SPRUCE_IGM_SW
          && !spruce_igm_sw_is_active()

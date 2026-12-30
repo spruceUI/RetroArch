@@ -24,6 +24,9 @@
 
 #include "../../tasks/tasks_internal.h"
 #include "../../verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 #define SDL_SUPPORTS_RUMBLE  SDL_VERSION_ATLEAST(2, 0, 9)
 #define SDL_SUPPORTS_SENSORS SDL_VERSION_ATLEAST(2, 0, 14)
@@ -153,7 +156,8 @@ static void sdl2_pad_connect(int device_index)
    vendor     = guid_ptr[2];
    product    = guid_ptr[4];
    if (     SDL_IsGameController(device_index)
-         && !(vendor == 0x045e && product == 0x028e))
+         && !(SPRUCE_HAS(SDL_SKIP_MIYOO_PAD)
+            && vendor == 0x045e && product == 0x028e))
 #else
    if (SDL_IsGameController(device_index))
 #endif

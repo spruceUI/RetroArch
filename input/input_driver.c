@@ -129,6 +129,9 @@
 #include "../retroarch.h"
 #include "../tasks/tasks_internal.h"
 #include "../verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "../spruce_device.h"
+#endif
 #include "../gfx/video_driver.h"
 #ifdef HAVE_OPENXR
 #include "common/input_openxr.h"
@@ -2144,7 +2147,7 @@ bool input_driver_set_rumble(
       rumble_state = primary_joypad->set_rumble(joy_idx, effect, strength);
 
 #if defined(HAVE_SPRUCE_SYSFS_RUMBLE) && defined(__linux__)
-   if (!rumble_state)
+   if (!rumble_state && SPRUCE_HAS(SYSFS_RUMBLE))
    {
       static uint16_t fb_strong, fb_weak;
 

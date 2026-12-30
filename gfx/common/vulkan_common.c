@@ -83,6 +83,9 @@ static void sw2_kept_release(gfx_ctx_vulkan_data_t *vk, bool surface);
 
 #include "../../verbosity.h"
 #include "../../configuration.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 #ifdef _WIN32
 #include <windows.h>
@@ -3161,7 +3164,8 @@ static bool vulkan_update_display_mode(
             /* Some PowerVR drivers report refresh rates with incorrect units.
              * Ignore refresh-rate matching when the reported value is
              * implausibly low. */
-            || (mode->parameters.refreshRate >= 1000
+            || (!(SPRUCE_HAS(A133_VULKAN)
+                  && mode->parameters.refreshRate < 1000)
                && abs((int)info->refresh_rate_x1000
                   - (int)mode->parameters.refreshRate) >= 1000))
 #else

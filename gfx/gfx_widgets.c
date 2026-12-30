@@ -49,6 +49,9 @@
 #endif
 
 #include "../configuration.h"
+#ifdef HAVE_SPRUCE
+#include "../spruce_device.h"
+#endif
 #include "../file_path_special.h"
 #include "../msg_hash.h"
 #ifdef HAVE_SPRUCE_IGM
@@ -1584,7 +1587,8 @@ float gfx_widgets_scale_factor(void *data_disp, void *settings_data,
          settings_data, dims, fullscreen, true);
 #ifdef HAVE_SPRUCE_WIDGET_SCALE
    /* Follows the menu, which HAVE_SPRUCE_OZONE_SCALE enlarges */
-   if (string_is_equal(menu_driver_ident(), "ozone"))
+   if (     SPRUCE_HAS(WIDGET_SCALE)
+         && string_is_equal(menu_driver_ident(), "ozone"))
       scale_factor = scale_factor * 1.5f;
 #endif
    return scale_factor;

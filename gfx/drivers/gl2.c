@@ -58,6 +58,9 @@
 #include <gfx/video_frame.h>
 #include <glsym/glsym.h>
 #include "../common/gl_capture.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 #include "../../configuration.h"
 #include "../../dynamic.h"
@@ -653,7 +656,7 @@ static INLINE GLint gl2_rot_x(GLint y, GLsizei h)
 
 static INLINE void gl2_viewport_rot(GLint x, GLint y, GLsizei w, GLsizei h)
 {
-   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+   if (SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation) % 2 != 0)
       glViewport(gl2_rot_x(y, h), x, h, w);
    else
       glViewport(x, y, w, h);
@@ -661,7 +664,7 @@ static INLINE void gl2_viewport_rot(GLint x, GLint y, GLsizei w, GLsizei h)
 
 static INLINE void gl2_scissor_rot(GLint x, GLint y, GLsizei w, GLsizei h)
 {
-   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+   if (SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation) % 2 != 0)
       glScissor(gl2_rot_x(y, h), x, h, w);
    else
       glScissor(x, y, w, h);
@@ -1340,7 +1343,8 @@ static bool gfx_display_gl2_mesh_draw_static(void *data, unsigned video_dims,
       /* Turned with the panel, as mvp_no_rot is */
       float cosine, sine;
       unsigned i;
-      video_mvp_quarter_turn(config_get_ptr()->uints.video_rotation,
+      video_mvp_quarter_turn(
+            SPRUCE_PANEL_ROTATION(config_get_ptr()->uints.video_rotation),
             &cosine, &sine);
       for (i = 0; i < 16; i += 4)
       {
@@ -2166,7 +2170,8 @@ static void gl2_update_rotation(gl2_t *gl)
     * menus are turned to match the panel. mvp_rotated is made from the
     * plain projection: gl->rotation already includes video_rotation. */
    math_matrix_4x4 ortho;
-   unsigned video_rotation = config_get_ptr()->uints.video_rotation;
+   unsigned video_rotation = SPRUCE_PANEL_ROTATION(
+         config_get_ptr()->uints.video_rotation);
    video_mvp_unit(ortho.data, 0);
    gl->mvp_no_rot          = ortho;
    if (video_rotation)
@@ -3069,6 +3074,20 @@ static bool gl2_renderchain_init_hw_render(
                   RARCH_GL_RENDERBUFFER,
                   chain->hw_render_depth[i]);
 #else
+#ifdef HAVE_SPRUCE_GLES2_CONTEXT
+            if (gl->version_major < 3)
+            {
+               gl2_fb_rb(RARCH_GL_FRAMEBUFFER,
+                     RARCH_GL_DEPTH_ATTACHMENT,
+                     RARCH_GL_RENDERBUFFER,
+                     chain->hw_render_depth[i]);
+               gl2_fb_rb(RARCH_GL_FRAMEBUFFER,
+                     RARCH_GL_STENCIL_ATTACHMENT,
+                     RARCH_GL_RENDERBUFFER,
+                     chain->hw_render_depth[i]);
+            }
+            else
+#endif
             /* We use ARB FBO extensions, no need to check. */
             gl2_fb_rb(RARCH_GL_FRAMEBUFFER,
                   GL_DEPTH_STENCIL_ATTACHMENT,
@@ -12920,6 +12939,10 @@ static bool gl2_supports_texture_format(void *data,
       /* gl_planar_plane can upload padded rows in one call. GLES2's
        * row-at-a-time fallback is cheaper with packed decoder output. */
       case TEXTURE_GPU_FORMAT_YUV420_STRIDED:
+#ifdef HAVE_SPRUCE_GLES2_CONTEXT
+         if (gl && gl->version_major < 3)
+            return false;
+#endif
 #endif
       case TEXTURE_GPU_FORMAT_YUV420:
 #ifdef HAVE_GL_PLANAR

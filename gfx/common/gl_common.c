@@ -1395,7 +1395,12 @@ static void gl_planar_plane(GLenum fmt, unsigned bpp, unsigned w,
 {
    unsigned y;
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+#ifdef HAVE_SPRUCE_GLES2_CONTEXT
+   if (     !(stride % bpp)
+         && gl_check_capability(GL_CAPS_UNPACK_ROW_LENGTH))
+#else
    if (GL_PLANAR_ROW_LENGTH && !(stride % bpp))
+#endif
    {
       glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(stride / bpp));
       glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, fmt, GL_UNSIGNED_BYTE,

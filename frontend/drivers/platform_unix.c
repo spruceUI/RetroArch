@@ -103,6 +103,9 @@
 #include "../../retroarch.h"
 #include "../../configuration.h"
 #include "../../verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 #ifdef HAVE_MENU
 #include "../../menu/menu_driver.h"
@@ -206,6 +209,10 @@ static retro_atomic_int_t unix_sighandler_signals = RETRO_ATOMIC_INT_INITIALIZER
 #ifdef HAVE_SPRUCE_SIGCONT_AUDIO
 /* Set on SIGCONT, taken by runloop_iterate() */
 retro_atomic_int_t unix_sighandler_sigcont = RETRO_ATOMIC_INT_INITIALIZER(0);
+#endif
+#ifdef HAVE_SPRUCE_TMP_PATHS
+/* Where the default directories for data that may be missing go */
+#define SPRUCE_DATA_PATH (SPRUCE_HAS(TMP_PATHS) ? "/tmp/" : base_path)
 #endif
 
 #ifndef ANDROID
@@ -3416,7 +3423,7 @@ static void frontend_unix_get_env(int *argc,
 #endif
    else
 #ifdef HAVE_SPRUCE_TMP_PATHS
-      fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_ASSETS], "/tmp/",
+      fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_ASSETS], SPRUCE_DATA_PATH,
 #else
       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_ASSETS], base_path,
 #endif
@@ -3493,7 +3500,7 @@ static void frontend_unix_get_env(int *argc,
          g_defaults.dirs[DEFAULT_DIR_MENU_CONFIG],
          "remaps", sizeof(g_defaults.dirs[DEFAULT_DIR_REMAP]));
 #ifdef HAVE_SPRUCE_TMP_PATHS
-   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_PLAYLIST], "/tmp/",
+   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_PLAYLIST], SPRUCE_DATA_PATH,
 #else
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_PLAYLIST], base_path,
 #endif
@@ -3508,7 +3515,7 @@ static void frontend_unix_get_env(int *argc,
 	       sizeof(g_defaults.dirs[DEFAULT_DIR_DATABASE]));
    else
 #ifdef HAVE_SPRUCE_TMP_PATHS
-       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_DATABASE], "/tmp/",
+       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_DATABASE], SPRUCE_DATA_PATH,
 #else
        fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_DATABASE], base_path,
 #endif
@@ -3524,7 +3531,7 @@ static void frontend_unix_get_env(int *argc,
 #endif
    else
 #ifdef HAVE_SPRUCE_TMP_PATHS
-       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_SHADER], "/tmp/",
+       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_SHADER], SPRUCE_DATA_PATH,
 #else
        fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_SHADER], base_path,
 #endif
@@ -3537,13 +3544,13 @@ static void frontend_unix_get_env(int *argc,
        fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_CHEATS], base_path,
              "cheats", sizeof(g_defaults.dirs[DEFAULT_DIR_CHEATS]));
 #ifdef HAVE_SPRUCE_TMP_PATHS
-   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OVERLAY], "/tmp/",
+   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OVERLAY], SPRUCE_DATA_PATH,
 #else
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OVERLAY], base_path,
 #endif
          "overlays", sizeof(g_defaults.dirs[DEFAULT_DIR_OVERLAY]));
 #ifdef HAVE_SPRUCE_TMP_PATHS
-   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OSK_OVERLAY], "/tmp/",
+   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OSK_OVERLAY], SPRUCE_DATA_PATH,
 #else
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OSK_OVERLAY], base_path,
 #endif
@@ -4409,8 +4416,11 @@ static void frontend_unix_install_signal_handlers(void)
    sigaction(SIGINT, &sa, NULL);
    sigaction(SIGTERM, &sa, NULL);
 #ifdef HAVE_SPRUCE_SIGCONT_AUDIO
-   sa.sa_handler   = frontend_unix_sigcont_handler;
-   sigaction(SIGCONT, &sa, NULL);
+   if (SPRUCE_HAS(SIGCONT_AUDIO))
+   {
+      sa.sa_handler = frontend_unix_sigcont_handler;
+      sigaction(SIGCONT, &sa, NULL);
+   }
 #endif
 }
 

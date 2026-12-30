@@ -99,6 +99,9 @@
 #include <vfs/vfs_implementation.h>
 #endif
 #include "../verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "../spruce_device.h"
+#endif
 
 #include "../frontend/frontend_driver.h"
 
@@ -18564,9 +18567,10 @@ int generic_menu_entry_action(
             ret = cbs->action_select(entry, i);
          break;
       case MENU_ACTION_SEARCH:
-#ifndef HAVE_SPRUCE_NO_MENU_SEARCH
-         menu_input_dialog_start_search();
+#ifdef HAVE_SPRUCE_NO_MENU_SEARCH
+         if (!SPRUCE_HAS(NO_MENU_SEARCH))
 #endif
+         menu_input_dialog_start_search();
          break;
       case MENU_ACTION_SCAN:
          if (cbs && cbs->action_scan)

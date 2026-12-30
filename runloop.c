@@ -264,6 +264,9 @@ bool android_get_vfs_authorized_locations(
 #include <retro_atomic.h>
 extern retro_atomic_int_t unix_sighandler_sigcont;
 #endif
+#ifdef HAVE_SPRUCE
+#include "spruce_device.h"
+#endif
 #ifdef HAVE_SPRUCE_IGM
 #include "spruce_igm.h"
 #endif
@@ -1655,6 +1658,8 @@ static unsigned runloop_gles_version_ceiling(void)
    unsigned ceiling = 302;
 #elif defined(HAVE_OPENGLES3_1)
    unsigned ceiling = 301;
+#elif defined(HAVE_SPRUCE_RUNTIME)
+   unsigned ceiling = SPRUCE_HAS(GLES32) ? 302 : 300;
 #else
    unsigned ceiling = 300;
 #endif

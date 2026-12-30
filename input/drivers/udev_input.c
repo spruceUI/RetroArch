@@ -81,6 +81,9 @@
 #include "../../configuration.h"
 #include "../../retroarch.h"
 #include "../../verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 #ifdef HAVE_MENU
 #include "../../menu/menu_driver.h"
 #endif
@@ -4275,6 +4278,10 @@ static void *udev_input_init(const char *joypad_driver)
    }
 
 #ifdef UDEV_XKB_HANDLING
+#ifdef HAVE_SPRUCE_RUNTIME
+   /* Only for the KMS context, and the others may lack libxkbcommon */
+   if (SPRUCE_HAS(DESKTOP))
+#endif
    if (init_xkb(-1, 0) == -1)
       goto error;
 

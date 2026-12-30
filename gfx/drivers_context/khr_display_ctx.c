@@ -25,6 +25,9 @@
 #include "../common/vulkan_common.h"
 #include "../../verbosity.h"
 #include "../../configuration.h"
+#ifdef HAVE_SPRUCE
+#include "../../spruce_device.h"
+#endif
 
 typedef struct
 {
@@ -107,7 +110,8 @@ static bool gfx_ctx_khr_display_set_resize(void *data, unsigned dims)
 
 #ifdef HAVE_SPRUCE_A133_VULKAN
    /* Nothing changed: keep the swapchain */
-   if (     (khr->vk.swapchain != VK_NULL_HANDLE)
+   if (     SPRUCE_HAS(A133_VULKAN)
+         && (khr->vk.swapchain != VK_NULL_HANDLE)
          && (khr->vk.context.swapchain_dims == dims)
          && (khr->swap_interval == khr->vk.context.swap_interval)
          && !(khr->vk.flags & VK_DATA_FLAG_NEED_NEW_SWAPCHAIN))

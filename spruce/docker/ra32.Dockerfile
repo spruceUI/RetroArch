@@ -1,3 +1,20 @@
+# ra32: universal, h700 and a30, with the A30's toolchain. Its glibc 2.23 is
+# the oldest among them. SDL2, EGL, GLES and udev headers come from Ubuntu 20.04:
+# the A30's SDL2 is newer than the others', and it has neither GLES3 nor udev.
+FROM ubuntu:20.04 AS headers
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN dpkg --add-architecture armhf && \
+    sed -i 's/^deb http/deb [arch=amd64] http/g' /etc/apt/sources.list && \
+    echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports focal main universe" >> /etc/apt/sources.list && \
+    echo "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports focal-updates main universe" >> /etc/apt/sources.list && \
+    apt-get update && \
+    mkdir /debs /optional && cd /debs && \
+    apt-get download libsdl2-dev:armhf libudev-dev:armhf libudev1:armhf \
+        libegl-dev:armhf libegl1:armhf libgles-dev:armhf libgles2:armhf && \
+    for deb in *.deb; do dpkg -x "$deb" /optional; done
+
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -28,12 +45,6 @@ RUN SYSROOT=/opt/a30/arm-a30-linux-gnueabihf/sysroot && \
     printf '#!/bin/sh\nexec /opt/a30/bin/arm-a30-linux-gnueabihf-c++.br_real --sysroot=%s "$@"\n' "$SYSROOT" > /opt/a30/bin/arm-a30-linux-gnueabihf-g++ && \
     chmod +x /opt/a30/bin/arm-a30-linux-gnueabihf-gcc /opt/a30/bin/arm-a30-linux-gnueabihf-g++
 
-# Create cross pkg-config wrapper (configure looks for ${CROSS_COMPILE}pkg-config)
-RUN SYSROOT=/opt/a30/arm-a30-linux-gnueabihf/sysroot && \
-    printf '#!/bin/sh\nexport PKG_CONFIG_SYSROOT_DIR=%s\nexport PKG_CONFIG_LIBDIR=%s/usr/lib/pkgconfig\nexec pkg-config "$@"\n' \
-    "$SYSROOT" "$SYSROOT" > /opt/a30/bin/arm-a30-linux-gnueabihf-pkg-config && \
-    chmod +x /opt/a30/bin/arm-a30-linux-gnueabihf-pkg-config
-
 # Restore sysroot/lib symlinks stripped by tarball (needed by glibc linker scripts)
 RUN SYSROOT=/opt/a30/arm-a30-linux-gnueabihf/sysroot && \
     cd "$SYSROOT/lib" && \
@@ -57,6 +68,8 @@ RUN SYSROOT=/opt/a30/arm-a30-linux-gnueabihf/sysroot && \
 
 # Not on the device, and it drags in libexpat and libpng16
 RUN SYSROOT=/opt/a30/arm-a30-linux-gnueabihf/sysroot && \
-    rm -f "$SYSROOT/usr/lib/libfontconfig"* "$SYSROOT/usr/lib/pkgconfig/fontconfig.pc"
+    rm -f "$SYSROOT/usr/lib/libfontconfig"*
 
 ENV PATH="/opt/a30/bin:${PATH}"
+
+COPY --from=headers /optional /opt/optional

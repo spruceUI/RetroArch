@@ -239,6 +239,9 @@
 #include "file_path_special.h"
 #include "ui/ui_companion_driver.h"
 #include "verbosity.h"
+#ifdef HAVE_SPRUCE
+#include "spruce_device.h"
+#endif
 
 #include "gfx/video_driver.h"
 #include "gfx/video_screen_images.h"
@@ -10550,6 +10553,11 @@ bool retroarch_main_init_core(int argc, char *argv[],
 
    if (verbosity_enabled)
    {
+#ifdef HAVE_SPRUCE_RUNTIME
+      RARCH_LOG("[spruce] Device: %s%s.\n", spruce_device_get()->name,
+            spruce_device_is_named() ? ""
+            : ", as SPRUCE_DEVICE names none that is known");
+#endif
       {
          const char *cpu_model  = frontend_driver_get_cpu_model_name();
 

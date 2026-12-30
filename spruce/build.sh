@@ -13,6 +13,7 @@ OUTPUT="${2:-retroarch}"
 SIZE="-ffunction-sections -fdata-sections"
 LTO="-flto=auto"
 UI_DEFS="-DHAVE_SCREEN_ORIENTATION -DGEOMETRY_MENU_ROTATION -D_GNU_SOURCE"
+# --disable-zlib: RetroArch's built-in codec, so the device needs no libz
 CONFIGURE=()
 ARCH=""
 
@@ -20,7 +21,7 @@ UNIVERSAL=(--disable-x11 --disable-wayland --disable-opengl --disable-qt
    --disable-kms --disable-pulse --disable-jack --disable-oss
    --disable-discord --enable-udev --enable-opengles --enable-opengles3
    --enable-egl --enable-sdl2 --enable-alsa --enable-networking --enable-ssl
-   --enable-command --enable-freetype --enable-zlib)
+   --enable-command --enable-freetype --disable-zlib)
 H700=("${UNIVERSAL[@]}" --enable-mali_fbdev --disable-opengl1
    --disable-opengl_core)
 
@@ -56,7 +57,7 @@ case "$DEVICE" in
          --disable-jack --disable-oss --disable-discord --disable-udev
          --enable-opengles --enable-egl --enable-mali_fbdev --enable-sdl2
          --enable-alsa --enable-networking --enable-ssl --enable-command
-         --enable-freetype --enable-zlib --enable-neon)
+         --enable-freetype --disable-zlib --enable-neon)
       ARCH="--sysroot=$SYSROOT -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
       OPT="-O3 $SIZE -fomit-frame-pointer"
       LDFLAGS="$LDFLAGS -L$SYSROOT/usr/lib -static-libstdc++"
@@ -67,7 +68,7 @@ case "$DEVICE" in
       CONFIGURE=(--disable-qt --disable-discord --disable-neon --disable-vg
          --disable-sdl --disable-x11 --disable-vulkan
          --disable-vulkan_display --disable-opengl1 --disable-opengl_core
-         --disable-jack --enable-alsa --enable-udev --enable-zlib
+         --disable-jack --enable-alsa --enable-udev --disable-zlib
          --enable-freetype --enable-sdl2 --enable-kms --enable-ffmpeg
          --enable-wayland --enable-opengles --enable-opengles3
          --enable-opengles3_1 --enable-opengles3_2 --enable-opengl)

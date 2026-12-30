@@ -152,6 +152,12 @@ The libgo2 part of the OGA patch is gone because upstream dropped libgo2.
   NEON scalers.
 - `gfx/video_filter.c` has reordered preprocessor conditions. They select the
   same code as upstream unless `MIYOOMINI` is defined.
+- The old builds used `--enable-builtinzlib`, which upstream removed. They now
+  use `--disable-zlib`, which selects upstream's own codec.
+- universal, universal32 and a133p now link `libEGL.so.1` directly; the old
+  binaries did not.
+- The binaries are much larger than the old ones (`ra64.universal` is about
+  25 MB, from 15 MB). That is upstream's growth, not the patches'.
 
 ## Updating from upstream
 

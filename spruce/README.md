@@ -15,14 +15,28 @@ There are three binaries:
 
 ## Choosing the device
 
-`ra64` and `ra32` carry the patches of every device they run on. The launcher
-says which one it is on, in the environment:
+`ra64` and `ra32` carry the patches of every device they run on. They do not
+detect the device: the launcher names it in `SPRUCE_DEVICE`.
 
-    SPRUCE_DEVICE=a30 ./ra32 ...
+| Device | Launch |
+|---|---|
+| Miyoo A30 | `SPRUCE_DEVICE=a30 ./ra32` |
+| TrimUI Brick, Brick Pro, Smart Pro | `SPRUCE_DEVICE=a133p ./ra64` |
+| Anbernic H700 (RG28XX, 34XX, 35XX, 40XX, CubeXX, SP) | `SPRUCE_DEVICE=h700 ./ra64` |
+| Anbernic H700, 32-bit cores | `SPRUCE_DEVICE=h700 ./ra32` |
+| GKD Pixel2, stock firmware | `SPRUCE_DEVICE=pixel2 ./ra64` |
+| Anbernic RG DS | `SPRUCE_DEVICE=rgds ./ra64` |
+| Miyoo Flip, TrimUI Smart Pro S, Pocket AIS, Zero28, Zero40, XU20, V20, V90S, dArkMoss devices (Pixel2 too) | `SPRUCE_DEVICE=universal ./ra64` |
+| Miyoo Flip, Pocket AIS, dArkMoss devices, 32-bit cores | `SPRUCE_DEVICE=universal ./ra32` |
+| Miyoo Mini, all models | `./ra32.mini` |
 
-The names are `universal`, `a133p`, `h700`, `a30`, `pixel2` and `rgds`. When
-it is unset or unknown, `universal` is used, and the log says so. The log
-gives the device in either case: look for `[spruce] Device:`.
+The usual arguments follow, for example:
+
+    SPRUCE_DEVICE=a30 ./ra32 --config retroarch.cfg -L core_libretro.so game.zip
+
+When the name is unset or unknown, `universal` is used. The log gives the
+device in either case: look for `[spruce] Device:`. For installing the
+binaries in spruceOS, see [TESTING.md](TESTING.md#installing).
 
 [`../spruce_device.c`](../spruce_device.c) has the table: each device's
 patches, its in-game menu paths and scale, and what its own build used to

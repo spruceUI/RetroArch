@@ -60,78 +60,47 @@ The rest of the Miyoo Mini port (its video, audio and joypad drivers, extra
 video filters, NEON scalers) is behind `MIYOOMINI`, which
 `Makefile.miyoomini` defines.
 
-## Configure flags
+## Building for release
 
-These are the flags of the spruceUI/RA build scripts, less
-`--enable-builtinzlib`, which upstream has removed. Except for the Miyoo Mini,
-builds also pass
-`HAVE_STATIC_VIDEO_FILTERS=1 HAVE_STATIC_AUDIO_FILTERS=1` to make and
-`-DHAVE_FILTERS_BUILTIN` in `CFLAGS` and `CXXFLAGS`.
+[`build.sh`](build.sh) holds each device's configure and compiler flags, and
+builds and strips the binary:
 
-**universal, a133p** (`--host=aarch64-linux-gnu`), **universal32**
-(`--host=arm-linux-gnueabihf`)
+    spruce/build.sh <device> [output file]
 
-    --disable-x11 --disable-wayland --disable-opengl --disable-qt
-    --disable-kms --disable-pulse --disable-jack --disable-oss
-    --disable-discord --enable-udev --enable-opengles --enable-opengles3
-    --enable-egl --enable-sdl2 --enable-alsa --enable-networking
-    --enable-ssl --enable-command --enable-freetype --enable-zlib
+| Device | Binary | Toolchain |
+|---|---|---|
+| universal | `ra64.universal` | `docker/aarch64.Dockerfile` |
+| a133p | `ra64.a133p` | `docker/aarch64.Dockerfile` |
+| h700 | `ra64.h700` | `docker/aarch64.Dockerfile` |
+| universal32 | `ra32.universal` | `docker/armhf.Dockerfile` |
+| h700-32 | `ra32.h700` | `docker/armhf.Dockerfile` |
+| a30 | `ra32.a30` | `docker/a30.Dockerfile` |
+| miyoomini | `ra32.mini` | `aemiii91/miyoomini-toolchain` image |
+| pixel2 | `ra64.pixel2` | arm64 Ubuntu 24.04, packages as in the workflow |
+| rgds | `ra64.rgds` | arm64 Ubuntu 24.04, packages as in the workflow |
 
-with `--enable-vulkan` for the 64-bit ones and `--disable-vulkan` for
-universal32. `CFLAGS` add `-DHAVE_SCREEN_ORIENTATION -DGEOMETRY_MENU_ROTATION
--D_GNU_SOURCE`.
+For example, from the root of the repository:
 
-For universal32 and h700-32, `spruce.mk` also leaves two upstream files out of
+    docker build -t spruce-aarch64 - < spruce/docker/aarch64.Dockerfile
+    docker run --rm -v "$PWD:/src" spruce-aarch64 /src/spruce/build.sh h700
+
+GitHub does the same: run the "Build RetroArch" workflow
+(`.github/workflows/spruce-build.yml`) with a device or "all". It uploads the
+binaries to the branch's prerelease, `beta-<branch>`, replacing the last ones.
+It never runs by itself.
+
+For universal32 and h700-32, `spruce.mk` leaves two upstream files out of
 LTO, and builds universal32 with `-mfpu=neon`: Ubuntu 20.04's GCC 9 fails
 otherwise. This follows `SPRUCE_DEVICE` only.
 
-**h700, h700-32**
-
-    --enable-mali_fbdev --enable-egl --enable-opengles --enable-opengles3
-    --enable-sdl2 --enable-udev --enable-alsa --enable-networking
-    --enable-ssl --enable-command --enable-freetype --enable-zlib
-    --disable-kms --disable-opengl --disable-opengl1 --disable-opengl_core
-    --disable-x11 --disable-wayland --disable-qt --disable-pulse
-    --disable-jack --disable-oss --disable-discord
-
-h700 adds `--host=aarch64-linux-gnu --enable-vulkan --disable-neon` and
-`-mcpu=cortex-a53`. h700-32 adds `--host=arm-linux-gnueabihf --disable-vulkan
---enable-neon --enable-floathard` and
-`-mcpu=cortex-a53 -mfpu=neon-fp-armv8 -mfloat-abi=hard`, which must be in
-`LDFLAGS` too when linking with LTO. Both have universal's three defines.
-
-**a30**
-
-    --host=arm-a30-linux-gnueabihf --disable-x11 --disable-wayland
-    --disable-vulkan --disable-opengl --disable-qt --disable-kms
-    --disable-pulse --disable-jack --disable-oss --disable-discord
-    --disable-udev --enable-opengles --enable-egl --enable-mali_fbdev
-    --enable-sdl2 --enable-alsa --enable-networking --enable-ssl
-    --enable-command --enable-freetype --enable-zlib --enable-neon
-
-**pixel2, rgds**
-
-    --disable-qt --disable-discord --disable-neon --disable-vg
-    --disable-sdl --disable-x11 --disable-vulkan --disable-vulkan_display
-    --disable-opengl1 --disable-opengl_core --disable-jack --enable-alsa
-    --enable-udev --enable-zlib --enable-freetype --enable-sdl2
-    --enable-kms --enable-ffmpeg --enable-wayland --enable-opengles
-    --enable-opengles3 --enable-opengles3_1 --enable-opengles3_2
-    --enable-opengl
-
 ## Status
 
-As of the port on 2026-12-30:
-
-- All nine device builds, and a stock build with no flags, compile and link.
-  The devices were built with `-O3` and LTO, except the Miyoo Mini, which used
-  its makefile's own flags.
-- **Nothing has been run on a device.** Test these first, as they needed the
-  most adapting: the in-game menu on every device, the Miyoo Mini's video and
-  overlays, and screen rotation on the A30.
-- pixel2 and rgds were cross-compiled on Ubuntu 24.04 against its standard
-  libraries, not on an ARM runner with libmali as spruceUI/RA builds them.
-- universal32 now requires a CPU with NEON (see [Configure flags](#configure-flags)).
+- All nine devices build in GitHub Actions, and a stock build with no flags
+  compiles and links.
+- **Nothing has been run on a device** as of 2026-12-30. Test these first, as
+  they needed the most adapting: the in-game menu on every device, the Miyoo
+  Mini's video and overlays, and screen rotation on the A30.
+- universal32 now requires a CPU with NEON.
 - Each device's code was compared with its patch list. The differences found
   were upstream API changes and the patches listed under
   [Not ported](#not-ported).
@@ -140,15 +109,12 @@ Update this section when something here is tested or changes.
 
 ## Repository
 
-- `spruce` is the default branch: upstream plus the patches. `master` is
-  upstream, untouched; do not commit to it.
-- GitHub Actions is turned off. Upstream has over 100 workflow files that
-  would run on every push: remove or trim them before turning it on.
-- [spruceUI/RA](https://github.com/spruceUI/RA) still has its own build
-  scripts, Dockerfiles and patches, and did not use this tree at the time of
-  the port. To switch it over: clone this repo in place of upstream, drop the
-  steps that apply patches and copy `common_src` and `miyoomini_src`, remove
-  `--enable-builtinzlib`, and pass `SPRUCE_DEVICE` to make.
+- `spruce` is the default branch: upstream plus the patches.
+- `master` is upstream as it was at the port. Do not push to it: it still has
+  upstream's workflows, over 100, and a push would run them. `spruce` has only
+  `spruce-build.yml`.
+- This replaces [spruceUI/RA](https://github.com/spruceUI/RA), which applies
+  patch files to pinned upstream versions. Make changes here.
 
 ## Changing or adding a patch
 
@@ -158,8 +124,8 @@ Update this section when something here is tested or changes.
   list that makes the `-D` flags (the `foreach` over every feature), and to
   the table above.
 - To check that flags off is still upstream, run `unifdef` with `-U` for every
-  `HAVE_SPRUCE_*` and for `MIYOOMINI` on each changed file, and compare with
-  `master`. Only blank lines, `gfx/video_filter.c`'s conditions and the
+  `HAVE_SPRUCE_*` and for `MIYOOMINI` on each changed file, and compare with the
+  upstream commit last merged. Only blank lines, `gfx/video_filter.c`'s conditions and the
   include and PipeWire guard in `Makefile.common` should differ.
 - Build every device that uses it, and read the warnings.
 
@@ -191,9 +157,13 @@ The libgo2 part of the OGA patch is gone because upstream dropped libgo2.
 
     git remote add upstream https://github.com/libretro/RetroArch.git
     git fetch upstream
-    git push origin upstream/master:master
     git checkout spruce
     git merge upstream/master
+
+The merge brings upstream's workflows back, as conflicts or as new files.
+Remove them before committing it, or they run on the next push:
+
+    git ls-files .github/workflows | grep -v spruce- | sort -u | xargs -r git rm -f
 
 Upstream lines are left as they are beside the guarded ones, so a conflict
 shows where a patch needs attention. Build each device afterwards: a driver

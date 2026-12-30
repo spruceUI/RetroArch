@@ -4,8 +4,8 @@ AGENTS.md
 
 This is spruceUI's fork of RetroArch: upstream plus device patches behind
 `HAVE_SPRUCE_*` build flags. Read `spruce/README.md` before building, changing
-a patch or merging upstream: it has the devices, flags, what is untested and
-the state of CI. The rest of this file is upstream's.
+a patch or merging upstream: it has the devices, flags, release builds and
+what is untested. Upstream's CI is removed here. The rest of this file is upstream's.
 
 ## Project
 

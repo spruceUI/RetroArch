@@ -119,6 +119,50 @@ h700 adds `--host=aarch64-linux-gnu --enable-vulkan --disable-neon` and
     --enable-opengles3 --enable-opengles3_1 --enable-opengles3_2
     --enable-opengl
 
+## Status
+
+As of the port on 2026-12-30:
+
+- All nine device builds, and a stock build with no flags, compile and link.
+  The devices were built with `-O3` and LTO, except the Miyoo Mini, which used
+  its makefile's own flags.
+- **Nothing has been run on a device.** Test these first, as they needed the
+  most adapting: the in-game menu on every device, the Miyoo Mini's video and
+  overlays, and screen rotation on the A30.
+- pixel2 and rgds were cross-compiled on Ubuntu 24.04 against its standard
+  libraries, not on an ARM runner with libmali as spruceUI/RA builds them.
+- universal32 now requires a CPU with NEON (see [Configure flags](#configure-flags)).
+- Each device's code was compared with its patch list. The differences found
+  were upstream API changes and the patches listed under
+  [Not ported](#not-ported).
+
+Update this section when something here is tested or changes.
+
+## Repository
+
+- `spruce` is the default branch: upstream plus the patches. `master` is
+  upstream, untouched; do not commit to it.
+- GitHub Actions is turned off. Upstream has over 100 workflow files that
+  would run on every push: remove or trim them before turning it on.
+- [spruceUI/RA](https://github.com/spruceUI/RA) still has its own build
+  scripts, Dockerfiles and patches, and did not use this tree at the time of
+  the port. To switch it over: clone this repo in place of upstream, drop the
+  steps that apply patches and copy `common_src` and `miyoomini_src`, remove
+  `--enable-builtinzlib`, and pass `SPRUCE_DEVICE` to make.
+
+## Changing or adding a patch
+
+- Put it behind `#ifdef HAVE_SPRUCE_<NAME>`, with upstream's lines left as
+  they are in the `#else`. With no flags set, the build must stay stock.
+- Add `<NAME>` in `spruce.mk`, both to the devices that use it and to the
+  list that makes the `-D` flags (the `foreach` over every feature), and to
+  the table above.
+- To check that flags off is still upstream, run `unifdef` with `-U` for every
+  `HAVE_SPRUCE_*` and for `MIYOOMINI` on each changed file, and compare with
+  `master`. Only blank lines, `gfx/video_filter.c`'s conditions and the
+  include and PipeWire guard in `Makefile.common` should differ.
+- Build every device that uses it, and read the warnings.
+
 ## Not ported
 
 Upstream already does these, so there is nothing to switch on:
@@ -147,6 +191,8 @@ The libgo2 part of the OGA patch is gone because upstream dropped libgo2.
 
     git remote add upstream https://github.com/libretro/RetroArch.git
     git fetch upstream
+    git push origin upstream/master:master
+    git checkout spruce
     git merge upstream/master
 
 Upstream lines are left as they are beside the guarded ones, so a conflict

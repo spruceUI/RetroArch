@@ -125,7 +125,8 @@ video filters, NEON scalers) is behind `MIYOOMINI`, which
   start for every `SPRUCE_DEVICE`. The menu ran for 40 frames as universal,
   upright and rotated, through SDL; `ra64` as pixel2 and rgds through Wayland;
   and `ra32` on a GLES 2 context.
-- **Nothing has been run on a device** as of 2026-12-30. Test these first: the
+- **Nothing has been run on a device** as of 2026-12-30. [TESTING.md](TESTING.md)
+  has what to test, and how to launch it on each device. Test these first: the
   in-game menu on every device, `ra32` on the A30 (built for GLES 3, which the
   A30 lacks), mali_fbdev on the A30 and h700, PulseAudio and KMS on pixel2 and
   rgds, Vulkan on the a133p, and the Miyoo Mini's video and overlays.

@@ -1,0 +1,758 @@
+/*
+ * Spruce IGM - Simple in-game menu for spruceOS handhelds
+ *
+ * Renders a minimal quick menu over the paused game frame.
+ * Controlled with d-pad and face buttons (no touchscreen needed).
+ *
+ * Architecture: input is polled during rendering (gfx_widgets_frame),
+ * but actions that call command_event are deferred to
+ * spruce_igm_process_pending(), which runs from the runloop
+ * context after rendering completes.  This avoids calling
+ * commands from inside the video driver's render callback
+ * where CMD_EVENT_QUIT can deadlock and CMD_EVENT_LOAD_STATE
+ * interferes with the pause state via run_frames_and_pause.
+ */
+
+#include "spruce_igm.h"
+#include "spruce_igm_platform.h"
+#include "spruce_igm_theme.h"
+
+#include <string.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/stat.h>  // for struct stat, stat()
+#include <dirent.h>
+#ifdef DINGUX
+#include "os/dingux/dingux_utils.h"
+#endif
+#include "retroarch.h"
+#include "configuration.h"
+#include "command.h"
+#include "runloop.h"
+#include "gfx/gfx_display.h"
+#include "gfx/gfx_widgets.h"
+#include "gfx/video_driver.h"
+#include "gfx/font_driver.h"
+#include "input/input_driver.h"
+#include "menu/menu_driver.h"
+#include <file/file_path.h>
+#include <formats/image.h>
+#include <streams/image_texture_file.h>
+#include <string/stdstring.h>
+#include "verbosity.h"
+
+/* Percentage of a dimension, truncated to whole pixels before any scaling -
+ * which is the order the hardcoded version used, and the order that keeps the
+ * pixel2/rgds 1.2x giving the same numbers it always did. */
+#define IGM_PCT(total, pct)  ((int)((total) * (pct) / 100.0f))
+
+#define IGM_NO_PENDING      -1
+#define IGM_PREVIEW_NO_SLOT  -999
+#define IGM_SHOT_FRAMES      2
+
+/* ── State ─────────────────────────────────────────────────── */
+
+static struct
+{
+   bool        active;
+   bool        was_paused;       /* pause state before IGM opened  */
+   int         rows[IGM_MAX_ROWS];  /* item id per row */
+   int         row_count;
+   bool        in_cheats;        /* rows hold the cheat list */
+   int         menu_rows[IGM_ID_COUNT];
+   int         menu_count;
+   int         menu_selected;
+   int         selected;         /* row index */
+   int         top;              /* first row drawn */
+   int         pending_action;   /* deferred action, or IGM_NO_PENDING */
+   int         pending_stay;     /* action that keeps the menu open */
+   int         deferred_close;  /* action waiting for button release  */
+   int         shot_frames;      /* frames left before a screenshot */
+   const spruce_igm_theme_t *theme;
+   font_data_t *font;
+   font_data_t *font_small;
+   uint16_t    prev_buttons;     /* previous frame joypad bits      */
+   int         battery_level;
+   /* Save state preview */
+   uintptr_t   preview_texture;
+   unsigned    preview_tex_w;
+   unsigned    preview_tex_h;
+   int         preview_slot;     /* slot loaded, or IGM_PREVIEW_NO_SLOT */
+   char        state_path[8192];     /* slot loaded, or IGM_PREVIEW_NO_SLOT */
+} igm;
+
+/* ── Helpers ───────────────────────────────────────────────── */
+
+/* Read all joypad buttons for port 0 as a bitmask */
+static uint16_t igm_read_buttons(void)
+{
+   unsigned i;
+   uint16_t bits = 0;
+   for (i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
+   {
+      if (input_driver_state_raw_joypad(0, i))
+         bits |= (1 << i);
+   }
+   return bits;
+}
+
+/* Return buttons that just went from released → pressed */
+#define IGM_PRESSED(cur, prev, btn) \
+   (((cur) & (1 << (btn))) && !((prev) & (1 << (btn))))
+
+/* The shadow used to be unconditional. It is an argument now so a theme can
+ * turn it off, and so the colour comes from the theme rather than a #define. */
+static void igm_draw_text(font_data_t *font, const char *text,
+      float x, float y,
+      unsigned dims,
+      uint32_t color, enum text_alignment align,
+      bool shadow, float shadow_off, uint32_t shadow_color)
+{
+   if (shadow)
+      gfx_display_draw_text(font, text,
+            x + shadow_off, y + shadow_off, dims,
+            shadow_color, align,
+            1.0f, false, 0.0f, false);
+   gfx_display_draw_text(font, text,
+         x, y, dims,
+         color, align,
+         1.0f, false, 0.0f, false);
+}
+
+/* ── Preview texture management ────────────────────────────── */
+
+static void igm_unload_preview(void)
+{
+   if (igm.preview_texture)
+   {
+      video_driver_texture_unload(&igm.preview_texture);
+      igm.preview_texture = 0;
+   }
+   igm.preview_tex_w = 0;
+   igm.preview_tex_h = 0;
+   igm.preview_slot  = IGM_PREVIEW_NO_SLOT;
+}
+
+static void igm_load_preview(int slot)
+{
+   size_t len;
+   struct texture_image ti;
+
+   igm.state_path[0] = '\0';
+
+   igm_unload_preview();
+
+   if (!runloop_get_savestate_path(igm.state_path, sizeof(igm.state_path), slot))
+      return;
+
+   len = strlen(igm.state_path);
+   snprintf(igm.state_path + len, sizeof(igm.state_path) - len, ".png");
+
+   if (access(igm.state_path, F_OK) != 0)
+      return;
+
+   memset(&ti, 0, sizeof(ti));
+   ti.supports_rgba =
+         (video_driver_get_disp_flags() & VIDEO_FLAG_USE_RGBA) ? true : false;
+   if (image_texture_load(&ti, igm.state_path))
+   {
+      igm.preview_tex_w = ti.width;
+      igm.preview_tex_h = ti.height;
+      video_driver_texture_load(&ti, TEXTURE_FILTER_MIPMAP_LINEAR,
+            &igm.preview_texture);
+      image_texture_free(&ti);
+   }
+
+   igm.preview_slot = slot;
+}
+
+static time_t igm_preview_mtime = 0;  /* last known mtime of PNG */
+static off_t  igm_preview_size  = 0;  /* last known size of PNG */
+
+static void igm_update_preview(void)
+{
+    settings_t *settings = config_get_ptr();
+    int slot = settings->ints.state_slot;
+    struct stat st;
+    bool reload = false;
+
+    /* Reload if slot changed or state_path not yet set */
+    if (slot != igm.preview_slot || igm.state_path[0] == '\0')
+        reload = true;
+    else if (stat(igm.state_path, &st) == 0)
+    {
+        /* Reload if the PNG file has been updated or size changed */
+        if (st.st_mtime != igm_preview_mtime || st.st_size != igm_preview_size)
+            reload = true;
+    }
+
+    if (!reload)
+        return;
+
+    /* Load preview */
+    igm_load_preview(slot);
+
+    /* Update mtime and size only if file exists and has size > 0 */
+    if (stat(igm.state_path, &st) == 0 && st.st_size > 0)
+    {
+        igm_preview_mtime = st.st_mtime;
+        igm_preview_size  = st.st_size;
+    }
+    else
+    {
+        igm_preview_mtime = 0;
+        igm_preview_size  = 0;
+    }
+}
+
+/* ── Battery reading ───────────────────────────────────────── */
+
+static int igm_read_battery(void)
+{
+#ifdef DINGUX
+   return dingux_get_battery_level();
+#else
+   /* Generic Linux: scan /sys/class/power_supply/ for a capacity file */
+   DIR *dir = opendir("/sys/class/power_supply");
+   struct dirent *ent;
+   if (!dir)
+      return -1;
+   while ((ent = readdir(dir)) != NULL)
+   {
+      char path[512];
+      FILE *f;
+      int val;
+      if (ent->d_name[0] == '.')
+         continue;
+      snprintf(path, sizeof(path),
+            "/sys/class/power_supply/%s/capacity", ent->d_name);
+      f = fopen(path, "r");
+      if (!f)
+         continue;
+      if (fscanf(f, "%d", &val) == 1)
+      {
+         fclose(f);
+         closedir(dir);
+         if (val < 0)   val = 0;
+         if (val > 100) val = 100;
+         return val;
+      }
+      fclose(f);
+   }
+   closedir(dir);
+   return -1;
+#endif
+}
+
+/* ── Enable check (file-based flag) ────────────────────────── */
+
+bool spruce_igm_is_enabled(void)
+{
+   return access(IGM_FLAG_PATH, F_OK) == 0;
+}
+
+/* ── Toggle (called from runloop context) ──────────────────── */
+
+static void igm_close(void)
+{
+   igm.active         = false;
+   igm.pending_action = IGM_NO_PENDING;
+   igm.pending_stay   = IGM_NO_PENDING;
+   igm_unload_preview();
+   spruce_igm_items_close();
+}
+
+void spruce_igm_toggle(void)
+{
+   if (igm.shot_frames > 0)
+      return;
+
+   if (igm.active)
+   {
+      igm_close();
+
+      if (!igm.was_paused)
+         command_event(CMD_EVENT_UNPAUSE, NULL);
+
+      /* Prevent the close button from bleeding into the game */
+      input_driver_hold_held_input();
+   }
+   else
+   {
+      runloop_state_t *runloop_st = runloop_state_get_ptr();
+      /* Runloop context, so blocking file I/O is fine here - unlike the render
+       * callback. Both loaders are self-latching. */
+      igm.theme          = spruce_igm_theme_get();
+      igm.row_count      = spruce_igm_items_open(igm.rows, IGM_ID_COUNT);
+      igm.was_paused     = (runloop_st->flags & RUNLOOP_FLAG_PAUSED) != 0;
+      igm.active         = true;
+      igm.in_cheats      = false;
+      igm.selected       = 0;
+      igm.top            = 0;
+      igm.pending_action = IGM_NO_PENDING;
+      igm.pending_stay   = IGM_NO_PENDING;
+      igm.deferred_close = IGM_NO_PENDING;
+
+      /* Flush button state so we don't act on the toggle press itself */
+      igm.prev_buttons   = 0xFFFF;
+      igm.battery_level  = igm_read_battery();
+      igm.preview_slot   = IGM_PREVIEW_NO_SLOT;
+      igm.state_path[0]  = '\0';
+      if (!igm.was_paused)
+         command_event(CMD_EVENT_PAUSE, NULL);
+   }
+}
+
+bool spruce_igm_is_active(void)
+{
+   return igm.active;
+}
+
+/* ── Deferred action processing (called from runloop) ──────── */
+
+void spruce_igm_process_pending(void)
+{
+   int id;
+
+   /* GPU screenshots read the backbuffer, so stay paused until a frame has
+    * been presented without the menu. */
+   if (igm.shot_frames > 0)
+   {
+      if (--igm.shot_frames == 0)
+      {
+         spruce_igm_item_run(IGM_ID_SCREENSHOT);
+         if (!igm.was_paused)
+            command_event(CMD_EVENT_UNPAUSE, NULL);
+      }
+      return;
+   }
+
+   if (igm.pending_stay != IGM_NO_PENDING)
+   {
+      id               = igm.pending_stay;
+      igm.pending_stay = IGM_NO_PENDING;
+      spruce_igm_item_run(id);
+      return;
+   }
+
+   if (igm.pending_action == IGM_NO_PENDING)
+      return;
+
+   id = igm.pending_action;
+   igm_close();
+
+   /* Prevent the action button from bleeding into the game */
+   input_driver_hold_held_input();
+
+   if (id == IGM_ID_SCREENSHOT)
+   {
+      igm.shot_frames = IGM_SHOT_FRAMES;
+      return;
+   }
+
+   /* Unpause for every action, RA menu included, so the target starts from a
+    * clean state. */
+   if (!igm.was_paused)
+      command_event(CMD_EVENT_UNPAUSE, NULL);
+
+   spruce_igm_item_run(id);
+}
+
+/* ── Input handling (called every frame while active) ──────── */
+
+static void igm_handle_input(void)
+{
+   uint16_t cur  = igm_read_buttons();
+   uint16_t prev = igm.prev_buttons;
+   int      id;
+   igm.prev_buttons = cur;
+
+   /* Wait for A/B release before executing a close action.
+    * This prevents the button press from bleeding into the game. */
+   if (igm.deferred_close != IGM_NO_PENDING)
+   {
+      if (!(cur & ((1 << RETRO_DEVICE_ID_JOYPAD_A)
+                  | (1 << RETRO_DEVICE_ID_JOYPAD_B))))
+      {
+         igm.pending_action = igm.deferred_close;
+         igm.deferred_close = IGM_NO_PENDING;
+      }
+      return;
+   }
+
+   if (spruce_igm_input_repeat(cur, prev, RETRO_DEVICE_ID_JOYPAD_UP))
+   {
+      igm.selected--;
+      if (igm.selected < 0)
+         igm.selected = igm.row_count - 1;
+   }
+
+   if (spruce_igm_input_repeat(cur, prev, RETRO_DEVICE_ID_JOYPAD_DOWN))
+   {
+      igm.selected++;
+      if (igm.selected >= igm.row_count)
+         igm.selected = 0;
+   }
+
+   id = igm.rows[igm.selected];
+
+   if (spruce_igm_item_has_arrows(id))
+   {
+      if (IGM_PRESSED(cur, prev, RETRO_DEVICE_ID_JOYPAD_LEFT))
+         if (spruce_igm_item_step(id, -1))
+            igm.pending_stay = id;
+      if (IGM_PRESSED(cur, prev, RETRO_DEVICE_ID_JOYPAD_RIGHT))
+         if (spruce_igm_item_step(id, 1))
+            igm.pending_stay = id;
+   }
+
+   /* B leaves the cheat list, otherwise always resumes */
+   if (IGM_PRESSED(cur, prev, RETRO_DEVICE_ID_JOYPAD_B))
+   {
+      if (igm.in_cheats)
+      {
+         memcpy(igm.rows, igm.menu_rows, sizeof(igm.menu_rows));
+         igm.row_count = igm.menu_count;
+         igm.selected  = igm.menu_selected;
+         igm.in_cheats = false;
+         return;
+      }
+      igm.deferred_close = IGM_ID_RESUME;
+      return;
+   }
+
+   if (IGM_PRESSED(cur, prev, RETRO_DEVICE_ID_JOYPAD_A))
+   {
+      switch (spruce_igm_item_press(id))
+      {
+         case IGM_PRESS_SAVE:
+            /* Save is safe from render context — stays in IGM */
+            command_event(CMD_EVENT_SAVE_STATE, NULL);
+            /* Force preview reload so it picks up the new screenshot */
+            igm.preview_slot = IGM_PREVIEW_NO_SLOT;
+            break;
+         case IGM_PRESS_STAY:
+            igm.pending_stay = id;
+            break;
+         case IGM_PRESS_CLOSE:
+            igm.deferred_close = id;
+            return;
+         case IGM_PRESS_CHEATS:
+            memcpy(igm.menu_rows, igm.rows, sizeof(igm.menu_rows));
+            igm.menu_count    = igm.row_count;
+            igm.menu_selected = igm.selected;
+            igm.row_count     = spruce_igm_cheats_rows(igm.rows, IGM_MAX_ROWS);
+            if (igm.row_count == 0)
+            {
+               igm.row_count = igm.menu_count;
+               break;
+            }
+            igm.selected      = 0;
+            igm.top           = 0;
+            igm.in_cheats     = true;
+            break;
+         case IGM_PRESS_NONE:
+            break;
+      }
+   }
+}
+
+/* ── Rendering ─────────────────────────────────────────────── */
+
+void spruce_igm_frame(
+      gfx_display_t *p_disp,
+      void *userdata,
+      unsigned video_dims)
+{
+   unsigned video_width  = VIDEO_SCALE_W(video_dims);
+   unsigned video_height = VIDEO_SCALE_H(video_dims);
+   int i;
+   char label[512];
+   const spruce_igm_theme_t *t;
+   float c_dim[16], c_panel[16], c_sel[16], c_accent[16], c_line[16];
+   uint32_t col_text, col_sel, col_title, col_shadow, col_batt;
+   static float color_white[16] = {1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1};
+
+   if (!igm.active)
+      return;
+
+   /* Toggle always sets this before the first frame; the fallback turns a
+    * would-be NULL deref into a plain default look. */
+   t = igm.theme ? igm.theme : spruce_igm_theme_get();
+
+   spruce_igm_theme_color_float(t, IGM_COL_DIM_BG,     c_dim);
+   spruce_igm_theme_color_float(t, IGM_COL_PANEL_BG,   c_panel);
+   spruce_igm_theme_color_float(t, IGM_COL_SELECTION,  c_sel);
+   spruce_igm_theme_color_float(t, IGM_COL_ACCENT,     c_accent);
+   spruce_igm_theme_color_float(t, IGM_COL_TITLE_LINE, c_line);
+
+   col_text   = spruce_igm_theme_color_rgba(t, IGM_COL_TEXT);
+   col_sel    = spruce_igm_theme_color_rgba(t, IGM_COL_TEXT_SELECTED);
+   col_title  = spruce_igm_theme_color_rgba(t, IGM_COL_TEXT_TITLE);
+   col_shadow = spruce_igm_theme_color_rgba(t, IGM_COL_TEXT_SHADOW);
+   col_batt   = spruce_igm_theme_color_rgba(t, IGM_COL_BATTERY);
+
+   /* Lazy-load fonts on first render. First open wins for the rest of the
+    * process, which is fine: the theme is read once too, so the cached font can
+    * never disagree with the theme that asked for it. */
+   if (!igm.font)
+   {
+      const char *font_path = t->font_path;
+      float       fscale    = t->scale * IGM_FONT_SCALE;
+
+      /* A bad path does NOT fail. font_backends[] ends in the built-in bitmap
+       * renderer, which accepts anything, so RetroArch would hand back a 5x10
+       * font at the wrong size and the !igm.font guard below would never fire -
+       * a typo in a theme would just look inexplicably chunky. Check first. */
+      if (string_is_empty(font_path) || !path_is_valid(font_path))
+      {
+         if (!string_is_empty(font_path))
+            RARCH_WARN("[IGM] font \"%s\" not found; using the stock one.\n",
+                  font_path);
+         font_path = IGM_FONT_PRIMARY;
+         if (access(font_path, F_OK) != 0)
+            font_path = IGM_FONT_FALLBACK;
+      }
+
+      igm.font       = gfx_display_font_file(p_disp, (char*)font_path,
+                           video_height * t->font_size_pct / 100.0f * fscale,
+                           false);
+      igm.font_small = gfx_display_font_file(p_disp, (char*)font_path,
+                           video_height * t->font_size_small_pct / 100.0f
+                              * fscale,
+                           false);
+   }
+   if (!igm.font)
+      return;
+
+   /* Handle input — may set pending_action for deferred execution */
+   igm_handle_input();
+
+   /* Update preview texture if slot changed or selection moved. Skipped
+    * entirely when the theme hides it - decoding a PNG and running the scaler
+    * for something nobody draws is pure cost, and worst on the weakest device. */
+   if (t->show_preview)
+      igm_update_preview();
+
+   /* ── Layout, from the theme ───────────────────── */
+   double s       = IGM_LAYOUT_SCALE * t->scale;
+   int margin     = IGM_PCT(video_width,  t->margin_pct)  * s;
+   int panel_w    = IGM_PCT(video_width,  t->panel_w_pct) * s;
+   int item_h     = IGM_PCT(video_height, t->item_h_pct)  * s;
+   int title_h    = IGM_PCT(video_height, t->title_h_pct) * s;
+   /* Long lists scroll: show as many rows as fit below the panel's top */
+   int avail_h    = t->panel_y_auto
+                    ? (int)video_height - 2 * margin
+                    : (int)video_height - IGM_PCT(video_height, t->panel_y_pct);
+   int shown      = item_h > 0 ? (avail_h - title_h) / item_h : igm.row_count;
+   if (shown > igm.row_count) shown = igm.row_count;
+   if (shown < 1)             shown = 1;
+   int panel_h    = item_h * shown + title_h;
+   /* Sizes above are scaled by s; these positions deliberately are not. "Put
+    * the panel at 40% of the screen" means that on every device - scaling it
+    * would move the panel rather than enlarge it. The consequence is that an
+    * explicit panel_x_pct of 2.0 does not reproduce the auto margin on the
+    * 1.2x devices; auto is there for that. */
+   int panel_x    = t->panel_x_auto ? margin
+                    : IGM_PCT(video_width, t->panel_x_pct);
+   int panel_y    = t->panel_y_auto ? (video_height - panel_h) / 2
+                    : IGM_PCT(video_height, t->panel_y_pct);
+   /* Cheat names run long: the cheat list takes the full width */
+   if (igm.in_cheats)
+   {
+      panel_w = (int)video_width - 2 * margin;
+      panel_x = margin;
+   }
+   int text_cx    = panel_x + panel_w / 2;
+   int sep_inset  = IGM_PCT(panel_w, t->separator_inset_pct);
+   int sep_w      = panel_w - IGM_PCT(panel_w, t->separator_inset_pct * 2.0f);
+   int arrow_in   = IGM_PCT(panel_w, igm.in_cheats ? 4.0f : t->arrow_inset_pct);
+   int accent_w   = IGM_PCT(panel_w, t->accent_w_pct);
+   if (accent_w < 2) accent_w = 2;
+   /* Cheat rows: as many characters as fit between the arrows, from the
+    * font's average width with a margin */
+   if (igm.in_cheats)
+   {
+      static const char sample[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789";
+      int sample_w = font_driver_get_message_width(igm.font,
+            sample, sizeof(sample) - 1, 1.0f);
+      int arrow_w  = font_driver_get_message_width(igm.font,
+            t->arrow_right, strlen(t->arrow_right), 1.0f);
+      if (sample_w > 0)
+         spruce_igm_cheats_set_width((panel_w - 2 * arrow_in - 2 * arrow_w)
+               * (int)(sizeof(sample) - 1) * 9 / (sample_w * 10));
+   }
+
+   igm.top = spruce_igm_items_scroll(igm.selected, igm.row_count, shown,
+         igm.top);
+
+   /* Nothing above is range-checked. A theme that asks for a panel taller than
+    * the screen gets one - themes are trusted, by design. */
+
+   /* ── Full-screen dim ───────────────────────── */
+   gfx_display_draw_quad(p_disp, userdata,
+         video_dims,
+         0, 0,
+         VIDEO_SCALE_PACK(video_width, video_height),
+         video_dims,
+         c_dim, NULL);
+
+   /* ── Panel background ──────────────────────── */
+   /* Transparent by default, so the stock look is unchanged; a theme can set it
+    * to draw a solid card instead of floating text. */
+   if (spruce_igm_theme_color_rgba(t, IGM_COL_PANEL_BG) & 0xFF)
+      gfx_display_draw_quad(p_disp, userdata,
+            video_dims,
+            panel_x, panel_y,
+            VIDEO_SCALE_PACK(panel_w, panel_h),
+            video_dims,
+            c_panel, NULL);
+
+   /* ── Battery percentage (top-right) ─────────────────── */
+   font_data_t *batt_font = IGM_BATTERY_SMALL ? igm.font_small : igm.font;
+   if (t->show_battery && igm.battery_level >= 0 && batt_font)
+   {
+      char batt_buf[8];
+      /* The format stays hardcoded. A theme supplies words, never a printf
+       * format - "%s%s%s" from a theme file would read three stray pointers. */
+      snprintf(batt_buf, sizeof(batt_buf), "%d%%", igm.battery_level);
+      igm_draw_text(batt_font, batt_buf,
+            (float)(video_width - margin),
+            (float)(margin + video_height * t->font_battery_size_pct / 100.0f),
+            video_dims,
+            col_batt, TEXT_ALIGN_RIGHT,
+            t->shadow, (float)t->shadow_offset_px, col_shadow);
+   }
+
+   /* ── Title ──────────────────────────────── */
+   if (igm.font_small && !string_is_empty(t->title))
+      igm_draw_text(igm.font_small, t->title,
+            (float)text_cx,
+            (float)(panel_y + title_h * t->title_baseline),
+            video_dims,
+            col_title, TEXT_ALIGN_CENTER,
+            t->shadow, (float)t->shadow_offset_px, col_shadow);
+
+   /* Thin line under title */
+   if (t->separator_h_px > 0)
+      gfx_display_draw_quad(p_disp, userdata,
+            video_dims,
+            panel_x + sep_inset, panel_y + title_h - t->separator_h_px,
+            VIDEO_SCALE_PACK(sep_w, t->separator_h_px),
+            video_dims,
+            c_line, NULL);
+
+   /* ── Menu items ────────────────────────────────────── */
+   for (i = 0; i < shown; i++)
+   {
+      int  row      = igm.top + i;
+      int  id       = igm.rows[row];
+      int  iy       = panel_y + title_h + i * item_h;
+      bool selected = (row == igm.selected);
+      uint32_t text_col = selected ? col_sel : col_text;
+
+      /* Selection: row fill, plus the left accent bar if the theme wants it */
+      if (selected)
+      {
+         gfx_display_draw_quad(p_disp, userdata,
+               video_dims,
+               panel_x, iy,
+               VIDEO_SCALE_PACK(panel_w, item_h),
+               video_dims,
+               c_sel, NULL);
+         if (t->accent_bar)
+            gfx_display_draw_quad(p_disp, userdata,
+                  video_dims,
+                  panel_x, iy,
+                  VIDEO_SCALE_PACK(accent_w, item_h),
+                  video_dims,
+                  c_accent, NULL);
+      }
+
+      spruce_igm_item_label(id, selected, t, label, sizeof(label));
+      igm_draw_text(igm.font, label,
+            (float)text_cx,
+            (float)(iy + item_h * t->text_baseline),
+            video_dims,
+            text_col, TEXT_ALIGN_CENTER,
+            t->shadow, (float)t->shadow_offset_px, col_shadow);
+
+      if (spruce_igm_item_has_arrows(id))
+      {
+         igm_draw_text(igm.font, t->arrow_left,
+               (float)(panel_x + arrow_in),
+               (float)(iy + item_h * t->text_baseline),
+               video_dims,
+               text_col, TEXT_ALIGN_CENTER,
+               t->shadow, (float)t->shadow_offset_px, col_shadow);
+
+         igm_draw_text(igm.font, t->arrow_right,
+               (float)(panel_x + panel_w - arrow_in),
+               (float)(iy + item_h * t->text_baseline),
+               video_dims,
+               text_col, TEXT_ALIGN_CENTER,
+               t->shadow, (float)t->shadow_offset_px, col_shadow);
+      }
+   }
+
+   /* Scrollbar on the panel's right edge when rows are hidden */
+   if (shown < igm.row_count)
+   {
+      int track_y = panel_y + title_h;
+      int track_h = item_h * shown;
+      gfx_display_draw_quad(p_disp, userdata,
+            video_dims,
+            panel_x + panel_w - accent_w, track_y,
+            VIDEO_SCALE_PACK(accent_w, track_h),
+            video_dims,
+            c_line, NULL);
+      gfx_display_draw_quad(p_disp, userdata,
+            video_dims,
+            panel_x + panel_w - accent_w, track_y + track_h * igm.top / igm.row_count,
+            VIDEO_SCALE_PACK(accent_w, track_h * shown / igm.row_count),
+            video_dims,
+            c_accent, NULL);
+   }
+
+   /* ── Save state preview (right of panel) ─────────── */
+   if (t->show_preview && igm.preview_texture)
+   {
+      int preview_area_x = panel_x + panel_w + margin;
+      int preview_area_w = video_width - preview_area_x - margin;
+      int preview_area_h = panel_h;
+
+      if (preview_area_w > 0
+            && igm.preview_tex_w > 0
+            && igm.preview_tex_h > 0)
+      {
+         float scale_w = (float)preview_area_w / (float)igm.preview_tex_w;
+         float scale_h = (float)preview_area_h / (float)igm.preview_tex_h;
+         float scale   = (scale_w < scale_h) ? scale_w : scale_h;
+
+         unsigned draw_w = (unsigned)(igm.preview_tex_w * scale);
+         unsigned draw_h = (unsigned)(igm.preview_tex_h * scale);
+
+         float draw_x = (float)(preview_area_x
+               + (preview_area_w - (int)draw_w) / 2);
+         float draw_y = (float)(panel_y
+               + (panel_h - (int)draw_h) / 2);
+
+         {
+            gfx_display_ctx_driver_t *dispctx = p_disp->dispctx;
+            if (dispctx)
+               gfx_display_blend_begin(dispctx, userdata);
+            gfx_widgets_draw_icon(userdata, p_disp,
+                  video_dims,
+                  VIDEO_SCALE_PACK(draw_w, draw_h),
+                  igm.preview_texture,
+                  draw_x, draw_y,
+                  0.0f, 1.0f, 0.0f,
+                  color_white);
+            if (dispctx)
+               gfx_display_blend_end(dispctx, userdata);
+         }
+      }
+   }
+
+}

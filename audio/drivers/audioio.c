@@ -13,6 +13,9 @@
  *  You should have received a copy of the GNU General Public License along with RetroArch.
  *  If not, see <http://www.gnu.org/licenses/>.
  */
+#if defined(MIYOOMINI)
+#include "audioio_miyoomini.c"
+#else
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -386,4 +389,5 @@ microphone_driver_t microphone_audioio = {
    audioio_mic_open, fd_mic_close, fd_mic_alive, fd_mic_start, fd_mic_stop,
    NULL, fd_mic_wait, NULL, NULL, true, NULL, fd_mic_drop
 };
+#endif
 #endif

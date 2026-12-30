@@ -265,6 +265,9 @@ OBJ += frontend/frontend_driver.o \
        $(LIBRETRO_COMM_DIR)/queues/task_queue.o \
        tasks/task_content.o
 
+# spruceOS device patches: see spruce/README.md
+include spruce/spruce.mk
+
 ifeq ($(HAVE_PATCH), 1)
    DEFINES += -DHAVE_PATCH
    OBJ     += tasks/task_patch.o
@@ -883,8 +886,10 @@ ifeq ($(HAVE_PIPEWIRE), 1)
    OBJ += audio/drivers/pipewire.o \
           audio/common/pipewire.o
 
+   ifneq ($(HAVE_SPRUCE_NO_PIPEWIRE_CAMERA), 1)
    ifeq ($(HAVE_PIPEWIRE_STABLE), 1)
       OBJ += camera/drivers/pipewire.o
+   endif
    endif
 
    LIBS += $(PIPEWIRE_LIBS)

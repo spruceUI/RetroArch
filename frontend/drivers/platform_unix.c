@@ -203,6 +203,10 @@ static retro_atomic_int_t unix_sighandler_quit = RETRO_ATOMIC_INT_INITIALIZER(0)
  * unix_sighandler_quit, and a video driver coming up clears those, but
  * never a signal that arrived meanwhile. */
 static retro_atomic_int_t unix_sighandler_signals = RETRO_ATOMIC_INT_INITIALIZER(0);
+#ifdef HAVE_SPRUCE_SIGCONT_AUDIO
+/* Set on SIGCONT, taken by runloop_iterate() */
+retro_atomic_int_t unix_sighandler_sigcont = RETRO_ATOMIC_INT_INITIALIZER(0);
+#endif
 
 #ifndef ANDROID
 static enum frontend_fork unix_fork_mode = FRONTEND_FORK_NONE;
@@ -3411,7 +3415,11 @@ static void frontend_unix_get_env(int *argc,
       ;
 #endif
    else
+#ifdef HAVE_SPRUCE_TMP_PATHS
+      fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_ASSETS], "/tmp/",
+#else
       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_ASSETS], base_path,
+#endif
             "assets", sizeof(g_defaults.dirs[DEFAULT_DIR_ASSETS]));
 
 #if defined(DINGUX)
@@ -3484,7 +3492,11 @@ static void frontend_unix_get_env(int *argc,
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_REMAP],
          g_defaults.dirs[DEFAULT_DIR_MENU_CONFIG],
          "remaps", sizeof(g_defaults.dirs[DEFAULT_DIR_REMAP]));
+#ifdef HAVE_SPRUCE_TMP_PATHS
+   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_PLAYLIST], "/tmp/",
+#else
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_PLAYLIST], base_path,
+#endif
          "playlists", sizeof(g_defaults.dirs[DEFAULT_DIR_PLAYLIST]));
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_RECORD_CONFIG], base_path,
          "records_config", sizeof(g_defaults.dirs[DEFAULT_DIR_RECORD_CONFIG]));
@@ -3495,7 +3507,11 @@ static void frontend_unix_get_env(int *argc,
 	       libretro_database_directory,
 	       sizeof(g_defaults.dirs[DEFAULT_DIR_DATABASE]));
    else
+#ifdef HAVE_SPRUCE_TMP_PATHS
+       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_DATABASE], "/tmp/",
+#else
        fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_DATABASE], base_path,
+#endif
              "database/rdb", sizeof(g_defaults.dirs[DEFAULT_DIR_DATABASE]));
    if (libretro_video_shader_directory && *libretro_video_shader_directory)
        strlcpy(g_defaults.dirs[DEFAULT_DIR_SHADER],
@@ -3507,7 +3523,11 @@ static void frontend_unix_get_env(int *argc,
       ;
 #endif
    else
+#ifdef HAVE_SPRUCE_TMP_PATHS
+       fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_SHADER], "/tmp/",
+#else
        fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_SHADER], base_path,
+#endif
              "shaders", sizeof(g_defaults.dirs[DEFAULT_DIR_SHADER]));
    if (libretro_cheats_directory && *libretro_cheats_directory)
        strlcpy(g_defaults.dirs[DEFAULT_DIR_CHEATS],
@@ -3516,9 +3536,17 @@ static void frontend_unix_get_env(int *argc,
    else
        fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_CHEATS], base_path,
              "cheats", sizeof(g_defaults.dirs[DEFAULT_DIR_CHEATS]));
+#ifdef HAVE_SPRUCE_TMP_PATHS
+   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OVERLAY], "/tmp/",
+#else
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OVERLAY], base_path,
+#endif
          "overlays", sizeof(g_defaults.dirs[DEFAULT_DIR_OVERLAY]));
+#ifdef HAVE_SPRUCE_TMP_PATHS
+   fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OSK_OVERLAY], "/tmp/",
+#else
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_OSK_OVERLAY], base_path,
+#endif
          "overlays/keyboards", sizeof(g_defaults.dirs[DEFAULT_DIR_OSK_OVERLAY]));
    fill_pathname_join(g_defaults.dirs[DEFAULT_DIR_CORE_ASSETS], base_path,
          "downloads", sizeof(g_defaults.dirs[DEFAULT_DIR_CORE_ASSETS]));
@@ -3636,10 +3664,12 @@ static void frontend_unix_deinit(void *data)
    android_app_destroy(android_app);
 #endif
 
+#ifndef HAVE_SPRUCE_NO_BRIGHTNESS
 #ifdef HAVE_LAKKA
    /* Reset brightness to maximum */
    if (settings->uints.screen_brightness != DEFAULT_SCREEN_BRIGHTNESS)
       frontend_unix_set_screen_brightness(DEFAULT_SCREEN_BRIGHTNESS);
+#endif
 #endif
 
 #ifdef UNIX_GAMEMODE
@@ -4361,6 +4391,13 @@ static void frontend_unix_sighandler(int sig)
    if (quit >= 3) abort();
 }
 
+#ifdef HAVE_SPRUCE_SIGCONT_AUDIO
+static void frontend_unix_sigcont_handler(int sig)
+{
+   (void)sig;
+   retro_atomic_store_release_int(&unix_sighandler_sigcont, 1);
+}
+#endif
 static void frontend_unix_install_signal_handlers(void)
 {
    struct sigaction sa;
@@ -4371,6 +4408,10 @@ static void frontend_unix_install_signal_handlers(void)
    sigemptyset(&sa.sa_mask);
    sigaction(SIGINT, &sa, NULL);
    sigaction(SIGTERM, &sa, NULL);
+#ifdef HAVE_SPRUCE_SIGCONT_AUDIO
+   sa.sa_handler   = frontend_unix_sigcont_handler;
+   sigaction(SIGCONT, &sa, NULL);
+#endif
 }
 
 static int frontend_unix_get_signal_handler_state(void)
@@ -4910,10 +4951,14 @@ frontend_ctx_driver_t frontend_ctx_unix = {
 #else
    NULL,                               /* get_lakka_version */
 #endif
+#ifdef HAVE_SPRUCE_NO_BRIGHTNESS
+   NULL,                         /* set_screen_brightness */
+#else
 #if defined(HAVE_LAKKA_SWITCH) || (defined(HAVE_LAKKA) && defined(HAVE_ODROIDGO2))
    frontend_unix_set_screen_brightness,/* set_screen_brightness */
 #else
    NULL,                         /* set_screen_brightness */
+#endif
 #endif
    frontend_unix_set_sustained_performance_mode,
    frontend_unix_get_cpu_model_name,

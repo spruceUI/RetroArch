@@ -14,6 +14,9 @@
  *  You should have received a copy of the GNU General Public License along with RetroArch.
  *  If not, see <http://www.gnu.org/licenses/>.
  */
+#if defined(MIYOOMINI)
+#include "sdl1_audio_miyoomini.c"
+#else
 
 #include <stdint.h>
 #include <stddef.h>
@@ -561,3 +564,4 @@ audio_driver_t audio_sdl1 = {
    NULL, /* set_pass_bytes */
    true  /* lend_complete */
 };
+#endif

@@ -15,6 +15,9 @@
  *  You should have received a copy of the GNU General Public License along with RetroArch.
  *  If not, see <http://www.gnu.org/licenses/>.
  */
+#if defined(MIYOOMINI)
+#include "miyoomini/sdl_miyoomini_gfx.c"
+#else
 
 #include <stdlib.h>
 #include <string.h>
@@ -1162,3 +1165,4 @@ video_driver_t video_sdl_dingux = {
    NULL  /* gfx_widgets_enabled */
 #endif
 };
+#endif

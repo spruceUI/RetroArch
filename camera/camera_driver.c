@@ -68,8 +68,10 @@ const camera_driver_t *camera_drivers[] = {
 #ifdef HAVE_V4L2
    &camera_v4l2,
 #endif
+#ifndef HAVE_SPRUCE_NO_PIPEWIRE_CAMERA
 #if defined(HAVE_PIPEWIRE) && defined(HAVE_PIPEWIRE_STABLE)
    &camera_pipewire,
+#endif
 #endif
 #ifdef __EMSCRIPTEN__
    &camera_rwebcam,

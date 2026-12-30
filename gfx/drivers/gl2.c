@@ -639,6 +639,35 @@ static void gl2_set_viewport(gl2_t *gl,
       unsigned dims,
       bool force_full, bool allow_rotate);
 
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+/* When video_rotation is 90/270, map the logical landscape coordinate
+ * space to the physical portrait framebuffer (e.g. Miyoo A30 480x640
+ * panel used in landscape).  The axes are swapped and the logical y is
+ * mirrored: a bare transpose is a reflection rather than a rotation,
+ * which places the rectangle on the wrong side of the panel even though
+ * the content drawn inside it comes out upright. */
+static INLINE GLint gl2_rot_x(GLint y, GLsizei h)
+{
+   return (GLint)VIDEO_SCALE_H(video_driver_get_output_dims()) - y - h;
+}
+
+static INLINE void gl2_viewport_rot(GLint x, GLint y, GLsizei w, GLsizei h)
+{
+   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+      glViewport(gl2_rot_x(y, h), x, h, w);
+   else
+      glViewport(x, y, w, h);
+}
+
+static INLINE void gl2_scissor_rot(GLint x, GLint y, GLsizei w, GLsizei h)
+{
+   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+      glScissor(gl2_rot_x(y, h), x, h, w);
+   else
+      glScissor(x, y, w, h);
+}
+#endif
+
 #if TARGET_OS_IPHONE
 /* There is no default frame buffer on iOS. */
 void glkitview_bind_fbo(void);
@@ -859,8 +888,13 @@ static void gfx_display_gl2_draw(gfx_display_ctx_draw_t *draw,
    if (!coords.lut_tex_coord)
       coords.lut_tex_coord = &gl2_tex_coords[0];
 
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   gl2_viewport_rot(VIDEO_POS_X(draw->pos), VIDEO_POS_Y(draw->pos),
+         VIDEO_SCALE_W(draw->dims), VIDEO_SCALE_H(draw->dims));
+#else
    glViewport(VIDEO_POS_X(draw->pos), VIDEO_POS_Y(draw->pos),
          VIDEO_SCALE_W(draw->dims), VIDEO_SCALE_H(draw->dims));
+#endif
 #ifdef HAVE_GL_PLANAR
    if (!draw->effect && !draw->pipeline_id
          && coords.vertices == 4 && draw->texture
@@ -1301,9 +1335,30 @@ static bool gfx_display_gl2_mesh_draw_static(void *data, unsigned video_dims,
    }
 
    video_mvp_unit_mesh(out.data, mvp, 0);
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   {
+      /* Turned with the panel, as mvp_no_rot is */
+      float cosine, sine;
+      unsigned i;
+      video_mvp_quarter_turn(config_get_ptr()->uints.video_rotation,
+            &cosine, &sine);
+      for (i = 0; i < 16; i += 4)
+      {
+         float out_x     = out.data[i];
+         float out_y     = out.data[i + 1];
+         out.data[i]     = cosine * out_x - sine   * out_y;
+         out.data[i + 1] = sine   * out_x + cosine * out_y;
+      }
+   }
+#endif
 
    /* The whole display, as draw() sets it for a strip at the origin */
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   gl2_viewport_rot(0, 0,
+         VIDEO_SCALE_W(video_dims), VIDEO_SCALE_H(video_dims));
+#else
    glViewport(0, 0, VIDEO_SCALE_W(video_dims), VIDEO_SCALE_H(video_dims));
+#endif
    if (mesh->music) glActiveTexture(GL_TEXTURE0);
    glBindTexture(GL_TEXTURE_2D, texture ? gl2_media_resolve(gl, (GLuint)texture) : gl->white_texture);
    /* Meshes are drawn blended, as every driver draws them */
@@ -1346,7 +1401,11 @@ static void gfx_display_gl2_scissor_begin(void *data, unsigned video_dims,
    unsigned video_height = VIDEO_SCALE_H(video_dims);
    unsigned width        = VIDEO_SCALE_W(dims);
    unsigned height       = VIDEO_SCALE_H(dims);
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   gl2_scissor_rot(x, video_height - y - height, width, height);
+#else
    glScissor(x, video_height - y - height, width, height);
+#endif
    glEnable(GL_SCISSOR_TEST);
 #ifdef MALI_BUG
    /* TODO/FIXME: If video width/height changes between
@@ -1365,7 +1424,11 @@ static void gfx_display_gl2_scissor_end(void *data, unsigned video_dims)
 {
    unsigned video_width  = VIDEO_SCALE_W(video_dims);
    unsigned video_height = VIDEO_SCALE_H(video_dims);
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   gl2_scissor_rot(0, 0, video_width, video_height);
+#else
    glScissor(0, 0, video_width, video_height);
+#endif
    glDisable(GL_SCISSOR_TEST);
 #ifdef MALI_BUG
    scissor_set_rectangle(0, video_width - 1, 0, video_height - 1, 0);
@@ -2098,9 +2161,28 @@ static bool gl2_recreate_fbo(
 static void gl2_update_rotation(gl2_t *gl)
 {
    float cosine, sine;
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   /* mvp_no_rot carries video_rotation, so that OSD, fonts, overlays and
+    * menus are turned to match the panel. mvp_rotated is made from the
+    * plain projection: gl->rotation already includes video_rotation. */
+   math_matrix_4x4 ortho;
+   unsigned video_rotation = config_get_ptr()->uints.video_rotation;
+   video_mvp_unit(ortho.data, 0);
+   gl->mvp_no_rot          = ortho;
+   if (video_rotation)
+   {
+      video_mvp_quarter_turn(video_rotation, &cosine, &sine);
+      video_mvp_affine(gl->mvp_no_rot.data, ortho.data,
+            cosine, -sine, sine, cosine, 0, 0, 0);
+   }
+   video_mvp_quarter_turn(gl->rotation / 90, &cosine, &sine);
+   video_mvp_affine(gl->mvp_rotated.data, ortho.data,
+         cosine, -sine, sine, cosine, 0, 0, 0);
+#else
    video_mvp_quarter_turn(gl->rotation / 90, &cosine, &sine);
    video_mvp_affine(gl->mvp_rotated.data, gl->mvp_no_rot.data,
          cosine, -sine, sine, cosine, 0, 0, 0);
+#endif
    gl->mvp = &gl->mvp_rotated;
 }
 
@@ -2114,7 +2196,12 @@ static void gl2_set_viewport(gl2_t *gl,
    video_driver_update_viewport(&gl->vp, force_full || gl->views.active,
          (gl->flags & GL2_FLAG_KEEP_ASPECT) ? true : false, false);
 
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   gl2_viewport_rot(VIDEO_POS_X(gl->vp.pos), VIDEO_POS_Y(gl->vp.pos),
+         VIDEO_SCALE_W(gl->vp.dims), VIDEO_SCALE_H(gl->vp.dims));
+#else
    glViewport(VIDEO_POS_X(gl->vp.pos), VIDEO_POS_Y(gl->vp.pos), VIDEO_SCALE_W(gl->vp.dims), VIDEO_SCALE_H(gl->vp.dims));
+#endif
    gl->mvp = allow_rotate ? &gl->mvp_rotated : &gl->mvp_no_rot;
 
    /* Set last backbuffer viewport. */
@@ -3759,7 +3846,11 @@ static void gl2_render_overlay(gl2_t *gl)
    /* Views place themselves in the whole window, and so does the
     * overlay, as the input side hit-tests it. */
    if ((gl->flags & GL2_FLAG_OVERLAY_FULLSCREEN) || gl->views.active)
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+      gl2_viewport_rot(0, 0, width, height);
+#else
       glViewport(0, 0, width, height);
+#endif
 
    /* Ensure that we reset the attrib array. */
    gl->shader->use(gl, gl->shader_data,
@@ -3785,7 +3876,12 @@ static void gl2_render_overlay(gl2_t *gl)
    gl->coords.color     = gl->white_color_ptr;
    gl->coords.vertices  = 4;
    if ((gl->flags & GL2_FLAG_OVERLAY_FULLSCREEN) || gl->views.active)
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+      gl2_viewport_rot(VIDEO_POS_X(gl->vp.pos), VIDEO_POS_Y(gl->vp.pos),
+            VIDEO_SCALE_W(gl->vp.dims), VIDEO_SCALE_H(gl->vp.dims));
+#else
       glViewport(VIDEO_POS_X(gl->vp.pos), VIDEO_POS_Y(gl->vp.pos), VIDEO_SCALE_W(gl->vp.dims), VIDEO_SCALE_H(gl->vp.dims));
+#endif
 }
 #endif
 
@@ -4597,9 +4693,18 @@ static INLINE void gl2_draw_texture(gl2_t *gl)
 
    if (gl->flags & GL2_FLAG_MENU_TEXTURE_FULLSCREEN)
    {
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+      gl2_viewport_rot(0, 0, width, height);
+#else
       glViewport(0, 0, width, height);
+#endif
       glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+      gl2_viewport_rot(VIDEO_POS_X(gl->vp.pos), VIDEO_POS_Y(gl->vp.pos),
+            VIDEO_SCALE_W(gl->vp.dims), VIDEO_SCALE_H(gl->vp.dims));
+#else
       glViewport(VIDEO_POS_X(gl->vp.pos), VIDEO_POS_Y(gl->vp.pos), VIDEO_SCALE_W(gl->vp.dims), VIDEO_SCALE_H(gl->vp.dims));
+#endif
    }
    else if (gl->views.active)
    {

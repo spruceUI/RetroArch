@@ -239,6 +239,11 @@ static bool go2_find_output(gfx_ctx_go2_drm_data_t *drm)
    for (i = 0; i < conn->count_modes; i++)
       if (conn->modes[i].type & DRM_MODE_TYPE_PREFERRED)
          break;
+#ifdef HAVE_SPRUCE_DRM_MODE_FALLBACK
+   /* None preferred: take the first */
+   if (i == conn->count_modes && conn->count_modes > 0)
+      i = 0;
+#endif
    if (i == conn->count_modes)
       goto error;
 

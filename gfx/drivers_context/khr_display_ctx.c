@@ -105,6 +105,18 @@ static bool gfx_ctx_khr_display_set_resize(void *data, unsigned dims)
 {
    khr_display_ctx_data_t *khr = (khr_display_ctx_data_t*)data;
 
+#ifdef HAVE_SPRUCE_A133_VULKAN
+   /* Nothing changed: keep the swapchain */
+   if (     (khr->vk.swapchain != VK_NULL_HANDLE)
+         && (khr->vk.context.swapchain_dims == dims)
+         && (khr->swap_interval == khr->vk.context.swap_interval)
+         && !(khr->vk.flags & VK_DATA_FLAG_NEED_NEW_SWAPCHAIN))
+   {
+      khr->dims                = dims;
+      khr->vk.context.flags   &= ~VK_CTX_FLAG_INVALID_SWAPCHAIN;
+      return true;
+   }
+#endif
    khr->dims                   = dims;
 
    if (!vulkan_create_swapchain(&khr->vk, dims, khr->swap_interval))

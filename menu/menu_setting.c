@@ -16685,11 +16685,13 @@ static const setting_desc_t mm_desc_6[] = {
 #include "../settings/settings_def_menu_main_actions_6.h"
 };
 
+#ifndef HAVE_SPRUCE_NO_RESTART
 #if !TARGET_OS_IPHONE && !defined(HAVE_LAKKA)
 static const setting_desc_t mm_desc_7[] = {
 /* GENERATED: rows come from settings_def_menu_main_actions_10.h in order. */
 #include "../settings/settings_def_menu_main_actions_10.h"
 };
+#endif
 #endif
 
 static const setting_desc_t mm_desc_8[] = {
@@ -18478,11 +18480,13 @@ static void settings_build_main_menu(
 
             ADD_DESC(mm_desc_6);
 
+#ifndef HAVE_SPRUCE_NO_RESTART
 #if !TARGET_OS_IPHONE && !defined(HAVE_LAKKA)
       if (frontend_driver_has_fork())
       {
             ADD_DESC(mm_desc_7);
       }
+#endif
 #endif
 
             ADD_DESC(mm_desc_8);
@@ -24037,8 +24041,10 @@ static const settings_desc_table_t settings_desc_registry[] = {
 #endif
    { mm_desc_5, (uint16_t)ARRAY_SIZE(mm_desc_5) },
    { mm_desc_6, (uint16_t)ARRAY_SIZE(mm_desc_6) },
+#ifndef HAVE_SPRUCE_NO_RESTART
 #if !TARGET_OS_IPHONE && !defined(HAVE_LAKKA)
    { mm_desc_7, (uint16_t)ARRAY_SIZE(mm_desc_7) },
+#endif
 #endif
    { mm_desc_8, (uint16_t)ARRAY_SIZE(mm_desc_8) },
 #if !TARGET_OS_IPHONE

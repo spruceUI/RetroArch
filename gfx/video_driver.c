@@ -214,6 +214,12 @@ static unsigned video_driver_read_vp_rotation(bool include_core_request);
 #ifdef HAVE_GFX_WIDGETS
 #include "gfx_widgets.h"
 #endif
+#ifdef HAVE_SPRUCE_IGM
+#include "../spruce_igm.h"
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+#include "../spruce_igm_sw.h"
+#endif
 
 #ifdef HAVE_THREADS
 #include "video_thread_wrapper.h"
@@ -6391,6 +6397,9 @@ static void video_driver_set_viewport_square_pixel(
       remainder     = next;
    }
 
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   rotation += config_get_ptr()->uints.video_rotation;
+#endif
    if (rotation % 2)
    {
       aspect_x = height / divisor;
@@ -9968,7 +9977,14 @@ float video_driver_get_core_aspect(void)
 
    /* Flip rotated aspect - rotations from the seqlock'd snapshot,
     * this runs on the video thread inside the frame closures. */
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   /* video_rotation is the panel's orientation, which the viewport swap
+    * handles, not the content's: added again, it cancels in the parity. */
+   if ((video_driver_read_vp_rotation(true)
+            + config_get_ptr()->uints.video_rotation) % 2)
+#else
    if (video_driver_read_vp_rotation(true) % 2)
+#endif
       return (1.0f / out_aspect);
    return out_aspect;
 }
@@ -16219,6 +16235,12 @@ status_done:
          && render_frame
          && data
          && video_st->state_filter
+#ifdef HAVE_SPRUCE_IGM_FILTER_BYPASS
+         && !spruce_igm_is_active()
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+         && !spruce_igm_sw_is_active()
+#endif
 #ifdef HAVE_THREADS
          && !(filter_deferred = video_driver_filter_on_worker(video_st,
                video_info.post_filter_record, recording_st))

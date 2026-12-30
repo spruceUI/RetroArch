@@ -51,6 +51,9 @@
 #include "../configuration.h"
 #include "../file_path_special.h"
 #include "../msg_hash.h"
+#ifdef HAVE_SPRUCE_IGM
+#include "../spruce_igm.h"
+#endif
 
 #include "../tasks/task_content.h"
 #include "../tasks/tasks_internal.h"
@@ -1579,6 +1582,11 @@ float gfx_widgets_scale_factor(void *data_disp, void *settings_data,
    volatile float scale_factor      = 0.0f;
    scale_factor = gfx_display_get_dpi_scale(p_disp,
          settings_data, dims, fullscreen, true);
+#ifdef HAVE_SPRUCE_WIDGET_SCALE
+   /* Follows the menu, which HAVE_SPRUCE_OZONE_SCALE enlarges */
+   if (string_is_equal(menu_driver_ident(), "ozone"))
+      scale_factor = scale_factor * 1.5f;
+#endif
    return scale_factor;
 }
 
@@ -2348,6 +2356,11 @@ bool gfx_widgets_visible(void *data)
       return true;
    if (notifications_hidden)
       return false;
+#ifdef HAVE_SPRUCE_IGM
+   /* Drivers that skip an idle widget layer must still draw the IGM */
+   if (spruce_igm_is_active())
+      return true;
+#endif
    if (video_info->widget_volume_preview || video_info->widget_core_message_placing
          || video_info->widget_playback_placing
          || video_info->widget_status_placing || video_info->widget_stats_placing
@@ -2514,6 +2527,19 @@ static void gfx_widgets_frame_state(void *data)
    if (video_st->current_video && video_st->current_video->set_viewport)
       video_st->current_video->set_viewport(
             video_st->data, output_dims, true, false);
+
+#ifdef HAVE_SPRUCE_IGM
+   /* Spruce IGM takes over the entire widget layer when active */
+   if (spruce_igm_is_active())
+   {
+      spruce_igm_frame(p_disp, userdata, output_dims);
+      gfx_display_flush_batch(p_disp);
+      if (video_st->current_video && video_st->current_video->set_viewport)
+         video_st->current_video->set_viewport(
+               video_st->data, output_dims, false, true);
+      return;
+   }
+#endif
 
    /* Laid out at layout_dims, stretched across the output */
    if (layout_dims != output_dims)

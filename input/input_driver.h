@@ -2696,6 +2696,12 @@ void input_hold_frame_advance(hold_buttons_t *hold);
 int16_t input_driver_state_wrapper(unsigned port, unsigned device,
       unsigned idx, unsigned id);
 
+#if defined(HAVE_SPRUCE_IGM) || defined(HAVE_SPRUCE_IGM_SW)
+/* Read a joypad button from the hardware, past menu and hotkey blocking.
+ * Used by the spruce in-game menu. */
+bool input_driver_state_raw_joypad(unsigned port, unsigned id);
+#endif
+
 void input_driver_collect_system_input(input_driver_state_t *input_st,
       settings_t *settings, input_bits_t *current_bits);
 

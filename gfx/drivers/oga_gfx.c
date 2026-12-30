@@ -208,6 +208,12 @@ static bool oga_create_display(oga_video_t* vid)
       mode = NULL;
    }
 
+#ifdef HAVE_SPRUCE_DRM_MODE_FALLBACK
+   /* None preferred: take the first */
+   if (!mode && connector->count_modes > 0)
+      mode = &connector->modes[0];
+#endif
+
    if (!mode)
    {
       RARCH_ERR("DRM_MODE_TYPE_PREFERRED not found.\n");

@@ -366,6 +366,8 @@ static bool create_softfilter_graph(rarch_softfilter_t *filt,
    return true;
 }
 
+/* The Miyoo Mini takes both the built-in filters and the plugs in the
+ * filter directory; elsewhere the built-ins, where there are any, are all. */
 #if defined(HAVE_FILTERS_BUILTIN)
 extern const struct softfilter_implementation *blargg_ntsc_snes_get_implementation(softfilter_simd_mask_t simd);
 extern const struct softfilter_implementation *lq2x_get_implementation(softfilter_simd_mask_t simd);
@@ -426,8 +428,13 @@ static const softfilter_get_implementation_t soft_plugs_builtin[] = {
    upscale_mix_240x160_320x240_get_implementation,
 };
 
+#if defined(MIYOOMINI) && defined(HAVE_DYLIB)
+static bool append_softfilter_builtins(rarch_softfilter_t *filt,
+      const char *filter_config)
+#else
 static bool append_softfilter_plugs(rarch_softfilter_t *filt,
       const char *filter_config)
+#endif
 {
    unsigned i;
    softfilter_simd_mask_t mask = (softfilter_simd_mask_t)cpu_features_get();
@@ -448,7 +455,8 @@ static bool append_softfilter_plugs(rarch_softfilter_t *filt,
 
    return true;
 }
-#elif defined(HAVE_DYLIB)
+#endif
+#if defined(HAVE_DYLIB) && (!defined(HAVE_FILTERS_BUILTIN) || defined(MIYOOMINI))
 struct softfilter_search
 {
    rarch_softfilter_t *filt;
@@ -512,6 +520,11 @@ static bool append_softfilter_plugs(rarch_softfilter_t *filt,
       return false;
    search.filt = filt;
    search.capacity = 0;
+#if defined(MIYOOMINI) && defined(HAVE_FILTERS_BUILTIN)
+   if (!append_softfilter_builtins(filt, filter_config))
+      return false;
+   search.capacity = filt->num_plugs;
+#endif
    search.mask = (softfilter_simd_mask_t)cpu_features_get();
    iter = dir_list_iter_new_sink(search.path, ext, false, false, false,
          load_softfilter_plug, &search);
@@ -524,7 +537,7 @@ static bool append_softfilter_plugs(rarch_softfilter_t *filt,
    dir_list_iter_free(iter);
    return result > 0;
 }
-#else
+#elif !defined(HAVE_FILTERS_BUILTIN)
 static bool append_softfilter_plugs(rarch_softfilter_t *filt,
       const char *filter_config)
 {

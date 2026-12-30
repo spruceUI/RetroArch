@@ -144,7 +144,19 @@ static void sdl2_pad_connect(int device_index)
    pad = &sdl2_pads[id];
 
    pad->instance_id = -1;
+#ifdef HAVE_SPRUCE_SDL_SKIP_MIYOO_PAD
+   /* The MIYOO Pad1 virtual joypad shares the Xbox 360 vendor:product
+    * (045e:028e) but not its button layout, so SDL would map it wrongly:
+    * open it as a plain joystick. */
+   guid       = SDL_JoystickGetDeviceGUID(device_index);
+   guid_ptr   = (uint16_t*)guid.data;
+   vendor     = guid_ptr[2];
+   product    = guid_ptr[4];
+   if (     SDL_IsGameController(device_index)
+         && !(vendor == 0x045e && product == 0x028e))
+#else
    if (SDL_IsGameController(device_index))
+#endif
    {
       pad->controller = SDL_GameControllerOpen(device_index);
       if (pad->controller)

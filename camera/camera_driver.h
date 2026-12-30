@@ -120,7 +120,9 @@ extern const camera_driver_t *camera_drivers[];
 
 
 extern camera_driver_t camera_v4l2;
+#ifndef HAVE_SPRUCE_NO_PIPEWIRE_CAMERA
 extern camera_driver_t camera_pipewire;
+#endif
 extern camera_driver_t camera_android;
 extern camera_driver_t camera_rwebcam;
 extern camera_driver_t camera_avfoundation;

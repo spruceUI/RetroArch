@@ -265,6 +265,12 @@
 #endif
 #include "list_special.h"
 #include "manual_content_scan.h"
+#if defined(MIYOOMINI)
+#include "miyoomini.h"
+#endif
+#ifdef HAVE_SPRUCE_IGM
+#include "spruce_igm.h"
+#endif
 #ifdef HAVE_CHEATS
 #include "cheat_manager.h"
 #endif
@@ -6515,6 +6521,11 @@ bool command_event(enum event_command cmd, void *data)
 #endif
       case CMD_EVENT_FULLSCREEN_APPLY:
       case CMD_EVENT_FULLSCREEN_TOGGLE:
+#if defined(MIYOOMINI)
+         /* The hotkey cycles the scaling modes; there is no window */
+         if (cmd == CMD_EVENT_FULLSCREEN_TOGGLE)
+            miyoo_event_fullscreen_impl(settings);
+#else
          {
             audio_driver_state_t
                *audio_st              = audio_state_get_ptr();
@@ -6586,6 +6597,7 @@ bool command_event(enum event_command cmd, void *data)
             if (userdata && *userdata == true)
                video_driver_cached_frame();
          }
+#endif
          break;
       case CMD_EVENT_DISK_APPEND_IMAGE:
          {

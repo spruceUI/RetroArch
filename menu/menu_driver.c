@@ -18564,7 +18564,9 @@ int generic_menu_entry_action(
             ret = cbs->action_select(entry, i);
          break;
       case MENU_ACTION_SEARCH:
+#ifndef HAVE_SPRUCE_NO_MENU_SEARCH
          menu_input_dialog_start_search();
+#endif
          break;
       case MENU_ACTION_SCAN:
          if (cbs && cbs->action_scan)

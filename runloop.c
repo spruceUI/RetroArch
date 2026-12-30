@@ -260,6 +260,16 @@ bool android_get_vfs_authorized_locations(
 #include "core_load_check.h"
 #include "core_trust_runtime.h"
 #endif
+#ifdef HAVE_SPRUCE_SIGCONT_AUDIO
+#include <retro_atomic.h>
+extern retro_atomic_int_t unix_sighandler_sigcont;
+#endif
+#ifdef HAVE_SPRUCE_IGM
+#include "spruce_igm.h"
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+#include "spruce_igm_sw.h"
+#endif
 #ifdef HAVE_CHEATS
 #include "cheat_manager.h"
 #endif
@@ -9864,6 +9874,21 @@ static enum runloop_state_enum runloop_check_state(
          && memcmp(settings->arrays.menu_driver, "null", 5) != 0;
       bool core_type_is_dummy = runloop_st->current_core_type == CORE_TYPE_DUMMY;
 
+#ifdef HAVE_SPRUCE_IGM
+      /* Spruce IGM intercepts menu toggle when enabled */
+      if (     pressed && !old_pressed
+            && spruce_igm_is_enabled()
+            && !(menu_st->flags & MENU_ST_FLAG_ALIVE))
+         spruce_igm_toggle();
+      else
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+      if (     pressed && !old_pressed
+            && spruce_igm_sw_is_enabled()
+            && !(menu_st->flags & MENU_ST_FLAG_ALIVE))
+         spruce_igm_sw_toggle();
+      else
+#endif
       if (pressed && !old_pressed)
       {
          bool core_is_running    = runloop_st->flags & RUNLOOP_FLAG_CORE_RUNNING;
@@ -11548,6 +11573,15 @@ int runloop_iterate(void)
       discord_poll(current_time);
 #endif
 
+#ifdef HAVE_SPRUCE_SIGCONT_AUDIO
+   /* Reinitialize audio after resume from suspend (SIGCONT).
+    * The audio device may have been invalidated during sleep. */
+   if (retro_atomic_load_acquire_int(&unix_sighandler_sigcont))
+   {
+      retro_atomic_store_release_int(&unix_sighandler_sigcont, 0);
+      command_event(CMD_EVENT_AUDIO_REINIT, NULL);
+   }
+#endif
 #ifdef HAVE_BSV_MOVIE
    if (input_st->bsv_movie_state_next_handle)
       bsv_movie_dequeue_next(input_st);
@@ -11779,6 +11813,14 @@ int runloop_iterate(void)
          }
 #endif
          video_driver_cached_frame();
+#ifdef HAVE_SPRUCE_IGM
+         /* Deferred IGM actions run here, in the runloop's context and
+          * not the render callback's */
+         spruce_igm_process_pending();
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+         spruce_igm_sw_process_pending();
+#endif
          goto end;
       case RUNLOOP_STATE_MENU:
 #if defined(HAVE_MENU) && defined(HAVE_NETWORKING)

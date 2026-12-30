@@ -22563,6 +22563,11 @@ static void vulkan_set_texture_enable(void *data, bool state, bool fullscreen)
 
 #define VK_T0 0xff000000u
 #define VK_T1 0xffffffffu
+#ifdef HAVE_SPRUCE_BLANK_CHECKERBOARD
+/* A plain black dummy texture */
+#undef  VK_T1
+#define VK_T1 VK_T0
+#endif
 
 static uintptr_t vulkan_load_texture_planar(vk_t *vk,
       const struct texture_image *image,

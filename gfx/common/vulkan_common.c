@@ -3157,8 +3157,17 @@ static bool vulkan_update_display_mode(
       int old_dx = want_w - (int)VIDEO_SCALE_W(*dims);
       int old_dy = want_h - (int)VIDEO_SCALE_H(*dims);
       if (     dx * dx + dy * dy >= old_dx * old_dx + old_dy * old_dy
+#ifdef HAVE_SPRUCE_A133_VULKAN
+            /* Some PowerVR drivers report refresh rates with incorrect units.
+             * Ignore refresh-rate matching when the reported value is
+             * implausibly low. */
+            || (mode->parameters.refreshRate >= 1000
+               && abs((int)info->refresh_rate_x1000
+                  - (int)mode->parameters.refreshRate) >= 1000))
+#else
             || abs((int)info->refresh_rate_x1000
                - (int)mode->parameters.refreshRate) >= 1000)
+#endif
          return false;
    }
 

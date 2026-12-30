@@ -93,6 +93,13 @@ static int gfx_ctx_mali_fbdev_get_vinfo(void *data)
    fd = -1;
 
    mali->dims                 = VIDEO_SCALE_PACK(vinfo.xres, vinfo.yres);
+#ifdef HAVE_SPRUCE_PORTRAIT_ROTATION
+   /* Report landscape when video_rotation is 90/270, for RetroArch's layout
+    * and menu code on portrait panels (e.g. the 480x640 Miyoo A30). The
+    * native window below keeps the framebuffer's own size, as EGL needs. */
+   if (config_get_ptr()->uints.video_rotation % 2 != 0)
+      mali->dims              = VIDEO_SCALE_PACK(vinfo.yres, vinfo.xres);
+#endif
 
    mali->native_window.width  = vinfo.xres;
    mali->native_window.height = vinfo.yres;

@@ -2,6 +2,9 @@
 
 # RetroArch
 
+> This is spruceUI's fork, with the spruceOS device patches behind build flags.
+> See [spruce/README.md](spruce/README.md).
+
 RetroArch is the reference frontend for the libretro API.
 Popular examples of implementations for this API includes video game system emulators and game engines as well as
 more generalized 3D programs.

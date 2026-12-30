@@ -1,5 +1,12 @@
 AGENTS.md
 
+## spruceOS fork
+
+This is spruceUI's fork of RetroArch: upstream plus device patches behind
+`HAVE_SPRUCE_*` build flags. Read `spruce/README.md` before building, changing
+a patch or merging upstream: it has the devices, flags, what is untested and
+the state of CI. The rest of this file is upstream's.
+
 ## Project
 
 RetroArch is primarily written in C89. Preserve the existing language and style of the file being edited.

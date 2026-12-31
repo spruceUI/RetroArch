@@ -68,6 +68,12 @@
 #endif
 #include "autosave.h"
 #include "command.h"
+#ifdef HAVE_SPRUCE_IGM
+#include "spruce_igm.h"
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+#include "spruce_igm_sw.h"
+#endif
 #include "core.h"
 #include "core_info.h"
 #include "core_session.h"
@@ -255,6 +261,32 @@ static bool command_get_arg(const char *tok,
    return false;
 }
 
+/* The MENU_TOGGLE command. It does not pass the menu hotkey's check in
+ * runloop.c, so spruce's in-game menu is opened here, as it is there. */
+static void command_menu_toggle(void)
+{
+#if defined(HAVE_MENU) && (defined(HAVE_SPRUCE_IGM) || defined(HAVE_SPRUCE_IGM_SW))
+   if (!(menu_state_get_ptr()->flags & MENU_ST_FLAG_ALIVE))
+   {
+#ifdef HAVE_SPRUCE_IGM
+      if (spruce_igm_is_enabled())
+      {
+         spruce_igm_toggle();
+         return;
+      }
+#endif
+#ifdef HAVE_SPRUCE_IGM_SW
+      if (spruce_igm_sw_is_enabled())
+      {
+         spruce_igm_sw_toggle();
+         return;
+      }
+#endif
+   }
+#endif
+   command_event(CMD_EVENT_MENU_TOGGLE, NULL);
+}
+
 static void command_parse_sub_msg(command_t *handle, const char *tok)
 {
    const char *arg = NULL;
@@ -276,7 +308,7 @@ static void command_parse_sub_msg(command_t *handle, const char *tok)
           * timing issues with runahead (single-instance) where the
           * 1-frame pulse from network commands can be lost. */
          if (map[index].id == RARCH_MENU_TOGGLE)
-            command_event(CMD_EVENT_MENU_TOGGLE, NULL);
+            command_menu_toggle();
          else
             handle->state[map[index].id] = true;
       }
@@ -1237,7 +1269,7 @@ bool command_run(command_t *handle, const char *name, const char *arg)
       if (string_is_equal(name, map[i].str))
       {
          if (map[i].id == RARCH_MENU_TOGGLE)
-            command_event(CMD_EVENT_MENU_TOGGLE, NULL);
+            command_menu_toggle();
 #ifdef HAVE_SCREENSHOTS
          else if (map[i].id == RARCH_SCREENSHOT)
             return command_screenshot(handle);
